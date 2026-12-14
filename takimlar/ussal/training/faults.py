@@ -1,0 +1,95 @@
+"""5 tip sentetik arıza enjeksiyonu (Sözleşme / Gün 1 görevi).
+
+Tipler: freeze (donma), zero (sıfıra düşme), drift (yavaş kayma),
+        noise (gürültü patlaması), magdist (manyetik bozulma — yalnız manyetometre).
+Arıza pencere içinde rastgele bir 'onset' örneğinde başlar ve pencere sonuna kadar sürer
+(canlı sistemde arızanın pencereye kayarak girmesini taklit eder).
+Sınıflar: 0 Normal, 1 İvme, 2 Jiroskop, 3 Manyetometre.
+"""
+import numpy as np
+from preprocessing import WINDOW, ACC_SCALE
+
+# İvme genlikleri m/s^2 cinsinden yazıldı; kanal ölçeği (ACC_SCALE) ile çarpılır.
+S = ACC_SCALE
+
+GROUP_OF_CLASS = {1: "acc", 2: "gyro", 3: "mag"}
+FAULT_TYPES = {"acc": ["freeze", "zero", "drift", "noise"],
+               "gyro": ["freeze", "zero", "drift", "noise"],
+               "mag": ["freeze", "zero", "drift", "noise", "magdist"]}
+
+
+def _recompute_dev(win):
+    win[9] = np.linalg.norm(win[6:9], axis=0) - 1.0
+
+
+def inject(win, cls, rng, ftype=None, onset=None, min_len=24):
+    """win: (10,128) temiz pencere -> (arızalı kopya, ftype, onset)."""
+    w = win.copy()
+    if cls == 0:
+        return w, "none", WINDOW
+    g = GROUP_OF_CLASS[cls]
+    ftype = ftype or rng.choice(FAULT_TYPES[g])
+    onset = int(rng.integers(0, WINDOW - min_len + 1)) if onset is None else int(onset)
+    L = WINDOW - onset
+    s = {"acc": slice(0, 3), "gyro": slice(3, 6), "mag": slice(6, 9)}[g]
+    ramp = np.linspace(0, 1, L, dtype=np.float32)[None]
+    d = rng.normal(size=(3, 1)).astype(np.float32); d /= np.linalg.norm(d)
+
+    if ftype == "freeze":
+        w[s, onset:] = w[s, onset:onset + 1]
+    elif ftype == "zero":
+        w[s, onset:] = 0.0
+    elif ftype == "drift":
+        amp = {"acc": S * rng.uniform(1.0, 4.0), "gyro": rng.uniform(0.15, 1.0),
+               "mag": rng.uniform(0.15, 0.6)}[g]
+        w[s, onset:] += d * amp * ramp
+    elif ftype == "noise":
+        sd = {"acc": S * rng.uniform(1.0, 5.0), "gyro": rng.uniform(0.3, 1.5),
+              "mag": rng.uniform(0.1, 0.4)}[g]
+        w[s, onset:] += rng.normal(0, sd, size=(3, L)).astype(np.float32)
+    elif ftype == "magdist":
+        # mıknatıs yaklaşması: gövde ekseninde sabit yönlü, yükselen ek alan (taban normun 0.3-3 katı)
+        amp = rng.uniform(0.3, 3.0)
+        shape = np.clip(ramp * rng.uniform(1.0, 3.0), 0, 1) ** 2
+        w[s, onset:] += d * amp * shape
+    else:
+        raise ValueError(ftype)
+    if g == "mag":
+        _recompute_dev(w)
+    return w, str(ftype), onset
+
+
+# Fark edilemeyecek kadar küçük "arıza" (ör. durağan kartta jiroskop donması ~ 0 zaten)
+# Normal ile aynı görünür; bunları arıza diye etiketlemek etiket gürültüsüdür ve yanlış alarmı
+# artırır. Arızalı bölümdeki RMS değişim bu eşiklerin altındaysa etiket 0 (Normal) yapılır.
+DETECTABLE_RMS = {"acc": 0.4 * S, "gyro": 0.08, "mag": 0.04}
+
+
+def effective_label(clean, faulty, cls, onset):
+    if cls == 0:
+        return 0
+    g = GROUP_OF_CLASS[cls]
+    s = {"acc": slice(0, 3), "gyro": slice(3, 6), "mag": slice(6, 9)}[g]
+    rms = np.sqrt(((faulty[s, onset:] - clean[s, onset:]) ** 2).sum(0).mean())
+    return cls if rms >= DETECTABLE_RMS[g] else 0
+
+
+def make_batch_a(clean, rng):
+    """Dengeli 4 sınıf: (B,10,128) temiz -> (x, y)."""
+    B = len(clean)
+    y = rng.integers(0, 4, size=B)
+    x = np.empty_like(clean)
+    for k in range(B):
+        x[k], _, on = inject(clean[k], int(y[k]), rng)
+        y[k] = effective_label(clean[k], x[k], int(y[k]), on)
+    return x, y
+
+
+def add_sensor_noise(win, rng):
+    """Küçük sensör gürültüsü/önyargısı — gerçek karttaki ICM-20948'e karşı sağlamlık."""
+    w = win.copy()
+    w[0:3] += S * (rng.normal(0, 0.03, (3, 1)) + rng.normal(0, 0.02, w[0:3].shape))
+    w[3:6] += rng.normal(0, 0.01, (3, 1)) + rng.normal(0, 0.005, w[3:6].shape)
+    w[6:9] += rng.normal(0, 0.005, w[6:9].shape)
+    _recompute_dev(w)
+    return w.astype(np.float32)

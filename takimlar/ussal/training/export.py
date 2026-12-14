@@ -1,0 +1,58 @@
+"""Eğitilmiş ağırlıklar -> Sözleşme C'ye uygun model_a.onnx / model_b.onnx + dengeli calib_*.npy.
+
+Kullanım: python export.py <veri_klasoru> <model_a.pt> <model_b.pt> <cikti_klasoru> [--width-a 32] [--width-b 32]
+- Ağ içi ölçekler Conv ağırlıklarına gömülür (giriş/çıkış birebir Sözleşme birimlerinde).
+- Opset 11, sabit şekil, BN Conv'a katlanır (eval + constant folding).
+- PyTorch ile ONNX çıktısının aynı olduğu (max fark) ayrıca kontrol edilir: verify_onnx.py.
+- calib: 80 pencere = 4 sınıf x 20; normal sınıfın yarısı hızlı dönüş kayıtlarından.
+"""
+import argparse, os
+import numpy as np
+import torch
+from models import ModelA, ModelB
+from dataset import load_trials, fixed_windows
+from faults import inject, FAULT_TYPES, GROUP_OF_CLASS
+from preprocessing import mask_window
+from common import IN_SCALE_10, IN_SCALE_13, OUT_SCALE_9, fold_scales, export_onnx
+
+ap = argparse.ArgumentParser()
+ap.add_argument("data"); ap.add_argument("pt_a"); ap.add_argument("pt_b"); ap.add_argument("out")
+ap.add_argument("--width-a", type=int, default=32); ap.add_argument("--width-b", type=int, default=32)
+a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
+
+ma = ModelA(width=a.width_a); ma.load_state_dict(torch.load(a.pt_a)); ma.eval()
+mb = ModelB(width=a.width_b); mb.load_state_dict(torch.load(a.pt_b)); mb.eval()
+fa, fb = fold_scales(ma, IN_SCALE_10), fold_scales(mb, IN_SCALE_13, OUT_SCALE_9)
+export_onnx(fa, os.path.join(a.out, "model_a.onnx"), "x_in", "logits", 10)
+export_onnx(fb, os.path.join(a.out, "model_b.onnx"), "x_masked", "y_recon", 13)
+
+# --- dengeli kalibrasyon seti (eğitim kayıtlarından; test kayıtları kullanılmaz) ---
+rng = np.random.default_rng(2026)
+W, names = fixed_windows(load_trials(a.data, "train"), stride=64)
+fast = np.array(["fast" in n for n in names])
+gyro_mag = np.linalg.norm(W[:, 3:6], axis=1).max(1)
+moving = gyro_mag > 0.5
+pick = lambda pool, k: W[rng.choice(np.flatnonzero(pool), k, replace=False)]
+normal = np.concatenate([pick(fast & moving, 10), pick(~fast & moving, 7), pick(gyro_mag < 0.2, 3)])
+xa, xb, ya = [], [], []
+for w in normal:
+    xa.append(w); xb.append(mask_window(w, {"acc": True, "gyro": True, "mag": True})); ya.append(0)
+for c in (1, 2, 3):
+    g = GROUP_OF_CLASS[c]; types = FAULT_TYPES[g]
+    for k, w in enumerate(pick(moving, 20)):
+        xf, _, _ = inject(w, c, rng, ftype=types[k % len(types)])
+        xa.append(xf); ya.append(c)
+        # Model B kalibrasyonu: arızalı grup maskeli (canlı sistemde olduğu gibi)
+        xb.append(mask_window(xf, {gg: gg != g for gg in ("acc", "gyro", "mag")}))
+xa = np.stack(xa)[:, :, None, :].astype(np.float32); xb = np.stack(xb)[:, :, None, :].astype(np.float32)
+np.save(os.path.join(a.out, "calib_model_a.npy"), xa)
+np.save(os.path.join(a.out, "calib_model_b.npy"), xb)
+np.save(os.path.join(a.out, "calib_labels.npy"), np.array(ya, np.int64))
+
+# PyTorch referans çıktıları (ölçekli, katlanmamış model) -> verify_onnx.py karşılaştırır
+with torch.no_grad():
+    ref_a = (ma(torch.as_tensor(xa) * torch.as_tensor(IN_SCALE_10)[None, :, None, None])).numpy()
+    ref_b = (mb(torch.as_tensor(xb) * torch.as_tensor(IN_SCALE_13)[None, :, None, None])
+             * torch.as_tensor(OUT_SCALE_9)[None, :, None, None]).numpy()
+np.savez(os.path.join(a.out, "torch_reference.npz"), a=ref_a, b=ref_b)
+print("model_a.onnx, model_b.onnx, calib_a", xa.shape, "calib_b", xb.shape)
