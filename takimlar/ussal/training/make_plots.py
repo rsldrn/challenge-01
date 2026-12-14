@@ -3,6 +3,8 @@ Kullanım: python make_plots.py <veri_klasoru> <model_b.pt> <width_b> <cikti_kla
 1) Sanal jiroskop örneği (gerçek / Model B / klasik LS)
 2) Manyetik şiddet sapması ayrışması: temiz test kayıtları vs gerçek mıknatıs kayıtları
 """
+import sys, pathlib
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 import sys, os
 import numpy as np
 import torch

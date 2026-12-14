@@ -3,6 +3,8 @@
 Kullanım: python train_a.py <veri_klasoru> <cikti_klasoru> [--epochs 40] [--width 32]
 Çıktı: model_a.pt, model_a_report.json
 """
+import sys, pathlib
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 import argparse, json, os, time
 import numpy as np
 import torch

@@ -4,6 +4,8 @@ Kullanım: python train_b.py <veri_klasoru> <cikti_klasoru> [--epochs 40] [--wid
 Her adımda temiz pencerelerden bir grup (çoğunlukla jiroskop) maskelenir, ağ 9 kanalı geri kurar.
 Çıktı: model_b.pt, model_b_report.json
 """
+import sys, pathlib
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 import argparse, json, os, time
 import numpy as np
 import torch

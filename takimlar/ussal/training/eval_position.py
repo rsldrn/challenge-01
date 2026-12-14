@@ -1,5 +1,7 @@
 """Pencere içi konuma göre sanal jiroskop R^2 (canlı sistemde en yeni örnek = pencere sonu).
 Kullanım: python eval_position.py <veri> <model_b.pt> <width>"""
+import sys, pathlib
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 import sys, json, numpy as np, torch
 from models import ModelB
 from dataset import load_trials, fixed_windows

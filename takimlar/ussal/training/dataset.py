@@ -3,6 +3,8 @@
 Aynı kaydın pencereleri ASLA hem eğitimde hem testte bulunmaz.
 Gerçek ekip verisi (clean_sXX_*.csv) gelince SPLIT sözlüğü dosya adlarıyla güncellenir.
 """
+import sys, pathlib
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 import os, glob
 import numpy as np
 from preprocessing import preprocess_csv, WINDOW

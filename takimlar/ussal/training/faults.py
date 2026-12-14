@@ -6,6 +6,8 @@ Arıza pencere içinde rastgele bir 'onset' örneğinde başlar ve pencere sonun
 (canlı sistemde arızanın pencereye kayarak girmesini taklit eder).
 Sınıflar: 0 Normal, 1 İvme, 2 Jiroskop, 3 Manyetometre.
 """
+import sys, pathlib
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 import numpy as np
 from preprocessing import WINDOW, ACC_SCALE
 

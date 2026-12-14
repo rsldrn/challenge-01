@@ -6,6 +6,8 @@ Kullanım: python export.py <veri_klasoru> <model_a.pt> <model_b.pt> <cikti_klas
 - PyTorch ile ONNX çıktısının aynı olduğu (max fark) ayrıca kontrol edilir: verify_onnx.py.
 - calib: 80 pencere = 4 sınıf x 20; normal sınıfın yarısı hızlı dönüş kayıtlarından.
 """
+import sys, pathlib
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 import argparse, os
 import numpy as np
 import torch

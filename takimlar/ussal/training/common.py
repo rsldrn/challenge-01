@@ -1,4 +1,6 @@
 """Ortak yardımcılar: ağ içi ölçekleme, metrikler, ONNX'e ölçek gömme."""
+import sys, pathlib
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 import copy
 import numpy as np
 import torch
