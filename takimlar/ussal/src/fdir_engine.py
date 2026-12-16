@@ -13,8 +13,9 @@ Neural FDIR çıkarım motoru (Sözleşme C ve D).
    (PC'de deneme ve CPU/C7x kıyası için).
 
 2) CanliFdir: örnekleri (acc, gyro, mag; SI birim) tek tek alır, ilk 200 örnekle
-   kalibre olur, her `adim` örnekte bir Model A'yı çalıştırır, arıza varken her örnekte
-   Model B'den sanal sensör üretip orientation.IkiliYonelim'e verir ve Sözleşme D'deki
+   kalibre olur, her `adim` örnekte bir Model A'yı çalıştırır. Jiroskop arızası kilitliyken Model B'den
+   sanal jiroskop üretir (111. sütun); ivme/mag arızasında o sensörü filtreden çıkarır. Sonucu
+   orientation.IkiliYonelim'e verir ve Sözleşme D'deki
    state sözlüğünün tamamını döndürür (tui_console.py doğrudan basar).
 
 Karar kuralı: Model A aynı arıza sınıfını en az `giris_say` ardışık pencerede `esik`
@@ -82,11 +83,12 @@ def _softmax(z):
 
 class FdirMotoru:
     def __init__(self, model_a, model_b, artifacts_a=None, artifacts_b=None, saglayici="auto",
-                 esik=0.7, giris_say=6, kilit=True, cikis_say=3):
+                 esik=0.7, giris_say=6, kilit=True, cikis_say=3, sanal_gruplar=("acc", "gyro", "mag")):
         self.oturum_a = oturum_ac(model_a, artifacts_a, saglayici)
         self.oturum_b = oturum_ac(model_b, artifacts_b, saglayici)
         self.provider = self.oturum_a.get_providers()[0]
         self.esik, self.giris_say, self.kilit, self.cikis_say = esik, giris_say, kilit, cikis_say
+        self.sanal_gruplar = tuple(sanal_gruplar)   # __call__ Model B'yi yalnız bu gruplar için çalıştırır
         self.sifirla()
 
     def sifirla(self):
@@ -136,7 +138,9 @@ class FdirMotoru:
         sinif, guven, _, ms_a = self.siniflandir(pencere)
         self._histerezis(sinif, guven)
         saglik = self.saglik()
-        y, ms_b = (None, 0.0) if self.aktif is None else self.sanal_uret(pencere, saglik)
+        y, ms_b = (None, 0.0)
+        if self.aktif is not None and self.aktif in self.sanal_gruplar:
+            y, ms_b = self.sanal_uret(pencere, saglik)
         return {
             "fault_class": sinif,
             "fault_conf": guven,
@@ -148,16 +152,34 @@ class FdirMotoru:
         }
 
 
-class CanliFdir:
-    """Örnek örnek akış: kalibrasyon + pencere tamponu + Model A/B + ikili yönelim."""
+# Model B'nin güvenilir çıktısı pencerenin 111. sütunu (sonraki 16 örnek bağlam olarak kullanılır).
+SANAL_SUTUN = 111
+# Sanal sensör yalnızca jiroskop için kullanılır. İvme ya da manyetometre arızasında o sensör filtreden
+# çıkarılır (Madgwick 6 eksen / yalnız jiro ile sürer); denemelerde bu, sanal ivme/mag vermekten
+# daha az hata verdi. Jiroskop sanalken filtre ivme/mag düzeltmesine daha çok güvenir (BETA_SANAL_JIRO).
+SANAL_GRUPLAR = ("gyro",)
+BETA_SANAL_JIRO = 0.3
 
-    def __init__(self, motor, adim=16, dt=0.01):
-        self.motor, self.adim, self.dt = motor, adim, dt
+
+class CanliFdir:
+    """Örnek örnek akış: kalibrasyon + pencere tamponu + Model A/B + ikili yönelim.
+
+    b_adim: arıza kilitliyken Model B'nin kaç örnekte bir çalışacağı. Aradaki örneklerde son sanal
+    değer kullanılır (CPU'da yük azaltmak için; C7x'te 1 bırakılabilir).
+    """
+
+    def __init__(self, motor, adim=16, dt=0.01, b_adim=1, sanal_gruplar=SANAL_GRUPLAR,
+                 beta_sanal_jiro=BETA_SANAL_JIRO):
+        self.motor, self.adim, self.dt, self.b_adim = motor, adim, dt, max(1, int(b_adim))
+        self.sanal_gruplar, self.beta_sanal_jiro = tuple(sanal_gruplar), beta_sanal_jiro
+        motor.sanal_gruplar = ()   # Model B'yi yalnız CanliFdir çağırır (b_adim ile); motor ayrıca çalıştırmaz
         self.yon = IkiliYonelim(dt=dt)
+        self._beta = self.yon.fdir.beta
         self._kalib_acc, self._kalib_gyro, self._kalib_mag = [], [], []
         self.m0 = None             # ||m0||; açılışta hiç geçerli mag yoksa NaN (mag kanalları 0.0 kalır)
         self._tampon = deque(maxlen=WINDOW)
         self._sayac = 0
+        self._sanal, self._b_sayac = None, 0
         self._karar = {"fault_class": 0, "fault_conf": 1.0, "sensor_health": motor.saglik(),
                        "virtual_active": None, "latency_ms": 0.0, "provider": motor.provider}
 
@@ -170,9 +192,9 @@ class CanliFdir:
         x[:, 6:10] = np.where(np.isfinite(x[:, 6:10]), x[:, 6:10], 0.0)
         return x
 
-    def _sanal_si(self, y_son):
-        """Model B'nin son zaman adımı (Sözleşme C birimleri) -> orientation için SI vektörler."""
-        return {"acc": y_son[0:3] / ACC_SCALE, "gyro": y_son[3:6], "mag": y_son[6:9] * self.m0}
+    def _sanal_si(self, y_sutun):
+        """Model B çıkışının bir sütunu (fiziksel birim, Sözleşme B) -> orientation için SI vektörler."""
+        return {"acc": y_sutun[0:3] / ACC_SCALE, "gyro": y_sutun[3:6], "mag": y_sutun[6:9] * self.m0}
 
     def ornek(self, acc, gyro, mag, dt=None):
         """Bir örnek işler. Kalibrasyon bitene kadar None, sonra Sözleşme D state döner."""
@@ -184,8 +206,10 @@ class CanliFdir:
             if len(self._kalib_acc) < CALIB_SAMPLES:
                 return None
             a, g, m = (np.array(v) for v in (self._kalib_acc, self._kalib_gyro, self._kalib_mag))
-            gecerli = m[np.all(np.isfinite(m), axis=1)]   # NaN örnekler ortalamaya katılmaz
-            self.m0 = float(np.linalg.norm(gecerli.mean(axis=0))) if len(gecerli) else float("nan")
+            try:
+                self.m0 = on.mag_baseline_norm(m)      # NaN örnekler ortalamaya katılmaz (Sözleşme A)
+            except ValueError:
+                self.m0 = float("nan")                  # açılışta hiç geçerli mag yok
             self.yon.baslat(a, m)
             # Tampon kalibrasyonun son 128 örneğiyle dolar; ilk karar gecikmeden verilebilir.
             self._tampon.extend(self._satirlar(a[-WINDOW:], g[-WINDOW:], m[-WINDOW:]))
@@ -194,26 +218,30 @@ class CanliFdir:
         mag_yok = not np.all(np.isfinite(mag))
         self._tampon.append(self._satirlar(acc[None], gyro[None], mag[None])[0])
         self._sayac += 1
-        pencere = None
         if self._sayac % self.adim == 0:
-            pencere = np.array(self._tampon, dtype=np.float32).T
-            self._karar = self.motor(pencere)
+            self._karar = self.motor(np.array(self._tampon, dtype=np.float32).T)
+            self._karar["latency_ms_a"] = self._karar["latency_ms"]
 
         saglik = dict(self._karar["sensor_health"])
         if mag_yok:
             saglik["mag"] = False      # okunamayan manyetometre: ölçüm yok, sağlıksız göster
+        aktif = self.motor.aktif
         sanal = None
-        if self.motor.aktif is not None:
-            if pencere is None:
-                pencere = np.array(self._tampon, dtype=np.float32).T
-                y, ms = self.motor.sanal_uret(pencere, saglik)
-                self._karar["latency_ms"] = ms
-            else:
-                y = self._karar["y_recon"]
-            sanal = self._sanal_si(y[:, -1])
+        if aktif in self.sanal_gruplar:
+            if self._sanal is None or self._b_sayac % self.b_adim == 0:
+                y, ms = self.motor.sanal_uret(np.array(self._tampon, dtype=np.float32).T, saglik)
+                self._sanal = self._sanal_si(y[:, SANAL_SUTUN])
+                self._karar["latency_ms"] = self._karar.get("latency_ms_a", 0.0) + ms
+            self._b_sayac += 1
+            sanal = {aktif: self._sanal[aktif]}
+            self.yon.fdir.beta = self.beta_sanal_jiro if aktif == "gyro" else self._beta
+        else:
+            self._sanal, self._b_sayac = None, 0
+            self.yon.fdir.beta = self._beta
         raw, fdir = self.yon.guncelle(acc, gyro, mag, saglik=saglik, sanal=sanal, dt=dt)
-        state = {k: v for k, v in self._karar.items() if k != "y_recon"}
+        state = {k: v for k, v in self._karar.items() if k not in ("y_recon", "latency_ms_a")}
         state["sensor_health"] = saglik
+        state["virtual_active"] = SANAL_ADI[aktif] if aktif in self.sanal_gruplar else None
         state["raw_rpy"], state["fdir_rpy"] = raw, fdir
         return state
 
@@ -231,10 +259,11 @@ def main():
     p.add_argument("--konsol", action="store_true", help="tui_console ile canlıymış gibi göster")
     p.add_argument("--kilitsiz", action="store_true", help="arıza kararı kilitlenmesin (kayıttan deneme)")
     p.add_argument("--hiz", type=float, default=1.0)
+    p.add_argument("--b-adim", type=int, default=1, help="kilitliyken Model B kaç örnekte bir çalışsın")
     a = p.parse_args()
 
     motor = FdirMotoru(a.model_a, a.model_b, a.artifacts_a, a.artifacts_b, a.saglayici, kilit=not a.kilitsiz)
-    canli = CanliFdir(motor)
+    canli = CanliFdir(motor, b_adim=a.b_adim)
     t, acc, gyro, mag = csv_oku(a.csv)
     print(f"Sağlayıcı: {motor.provider}")
 

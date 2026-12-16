@@ -8,26 +8,31 @@ test-seti/ biçimi (README'de de tarif edilir):
     ornekler/<ad>.csv     128 satırlık pencere, Sözleşme A biçiminde (arızalı hâli)
     hedef/<ad>.csv        aynı pencerenin arızasız hâli (Model B için yer gerçeği; isteğe bağlı)
 
+    ek_<ad>/              isteğe bağlı ek alt kümeler (ör. ek_gercek_kart, ek_gercek_miknatis): kendi
+                          etiketler.csv ve ornekler/ klasörüyle; ana metriğe katılmaz, ek metrik olarak
+                          <ad>_dogruluk ve <ad>_makro_f1 raporlanır.
+
 Model klasörü:
     model/model_a/model.onnx  (+ model/model_a/artifacts/  → C7x TIDL)
     model/model_b/model.onnx  (+ model/model_b/artifacts/)
+    (artifacts'sız deneme için model/model_a.onnx ve model/model_b.onnx de kabul edilir)
 artifacts yoksa ya da kartta TIDLExecutionProvider yoksa CPU'da çalışır; hangisi kullanıldıysa
 sonuc.json'daki ek_metrikler.c7x_kullanildi (1/0) ve ayrintilar.json gösterir.
 
 Ana metrik: makro-F1 (4 sınıf, pencere başına Model A kararı; histerezis/kilit yok).
 Model B: etiketi arıza olan ve hedef/ dosyası bulunan pencerelerde arızalı grup maskelenir
 (yalıtım doğru varsayılır) ve sanal çıktı yer gerçeğiyle karşılaştırılır (R², NRMSE).
---cpu-kiyas ile aynı modeller CPU'da da çalıştırılır: hızlanma ve C7x-CPU karar uyumu.
+--cpu-kiyas ile, modeller C7x'te çalıştıysa aynıları CPU'da da çalıştırılır: hızlanma ve C7x-CPU
+karar uyumu. TIDL kullanılmadıysa bu kıyas anlamsız olduğundan yazılmaz.
 """
 import argparse
 import csv
 import json
-import time
 from pathlib import Path
 
 import numpy as np
 
-from fdir_engine import CPU, TIDL, FdirMotoru
+from fdir_engine import TIDL, FdirMotoru
 from preprocessing import CSV_HEADER, WINDOW, preprocess
 
 GRUPLAR = {1: ("acc", slice(0, 3)), 2: ("gyro", slice(3, 6)), 3: ("mag", slice(6, 9))}
@@ -45,10 +50,15 @@ def pencere_oku(yol, m0):
     return preprocess(d[:, 1:4], d[:, 4:7], d[:, 7:10], m0).T
 
 
-def test_setini_oku(kok):
+def siniflari_oku(kok):
     siniflar = [s.strip() for s in (kok / "siniflar.txt").read_text(encoding="utf-8").splitlines() if s.strip()]
     if len(siniflar) != 4:
         raise ValueError(f"siniflar.txt 4 sınıf içermeli, {len(siniflar)} var")
+    return siniflar
+
+
+def test_setini_oku(kok, siniflar=None):
+    siniflar = siniflar or siniflari_oku(kok)
     ornekler = []
     with open(kok / "etiketler.csv", encoding="utf-8", newline="") as f:
         for satir in csv.DictReader(f):
@@ -136,7 +146,11 @@ def main():
         yol = md / ad / "artifacts"
         return str(yol) if yol.is_dir() else None
 
-    motor = FdirMotoru(str(md / "model_a" / "model.onnx"), str(md / "model_b" / "model.onnx"),
+    def onnx_yolu(ad):
+        yol = md / ad / "model.onnx"
+        return str(yol if yol.is_file() else md / f"{ad}.onnx")
+
+    motor = FdirMotoru(onnx_yolu("model_a"), onnx_yolu("model_b"),
                        artifacts("model_a"), artifacts("model_b"), a.saglayici)
     saglayici_a, saglayici_b = motor.oturum_a.get_providers()[0], motor.oturum_b.get_providers()[0]
     print(f"Model A: {saglayici_a}   Model B: {saglayici_b}")
@@ -158,8 +172,17 @@ def main():
         ek["model_b_gecikme_ort_ms"] = float(sure_b.mean())
         ek["model_b_gecikme_p99_ms"] = yuzdelik(sure_b, 99)
 
-    if a.cpu_kiyas:
-        cpu = FdirMotoru(str(md / "model_a" / "model.onnx"), str(md / "model_b" / "model.onnx"), saglayici="cpu")
+    for alt in sorted(p for p in kok.glob("ek_*") if (p / "etiketler.csv").is_file()):
+        _, alt_ornekler = test_setini_oku(alt, siniflar)
+        alt_p = [pencere_oku(alt / "ornekler" / ad, m0) for ad, _, m0 in alt_ornekler]
+        alt_y = np.array([y for _, y, _ in alt_ornekler])
+        alt_t = np.array([motor.siniflandir(p)[0] for p in alt_p])
+        ek[f"{alt.name}_dogruluk"] = float((alt_t == alt_y).mean())
+        ek[f"{alt.name}_makro_f1"] = f1_tablosu(alt_y, alt_t)[0]
+        print(f"{alt.name}: {len(alt_p)} pencere, doğruluk {ek[f'{alt.name}_dogruluk']:.3f}")
+
+    if a.cpu_kiyas and saglayici_a == TIDL:
+        cpu = FdirMotoru(onnx_yolu("model_a"), onnx_yolu("model_b"), saglayici="cpu")
         t_cpu, s_cpu, gc, tc, sb_cpu, bc = calistir(cpu, pencereler, etiketler, hedefler)
         ek["cpu_makro_f1"] = f1_tablosu(etiketler, t_cpu)[0]
         ek["cpu_model_a_gecikme_ort_ms"] = float(s_cpu.mean())
