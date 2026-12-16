@@ -7,12 +7,10 @@ Bütün kaynaklar aynı arayüzü kullanır (SensorSource) ve her oku() çağrı
 bir örnek döndürür: ivme m/s^2, jiroskop rad/s, manyetometre uT, timestamp_ms monotonik (ilk örnek 0).
 Manyetometre okunamıyorsa mag NaN olur; neden mag_durumu özelliğinde yazar.
 
-Kullanım:
+Kullanım (pencereleme ve model tarafı fdir_engine.CanliFdir'dedir):
     with InjectedSource(Icm20948Source()) as kaynak:
-        tampon = HalkaTampon()
         for ornek in kaynak:
-            tampon.ekle(ornek)
-            pencere = tampon.pencere()      # (10,128) ya da henüz hazır değilse None
+            state = canli.ornek(ornek.acc, ornek.gyro, ornek.mag)
 
 Komut satırı (ortak CSV biçiminde kayıt ve zamanlama özeti):
     python3 spi_reader.py --kaynak icm --sure 60 --cikti kayit.csv
@@ -33,7 +31,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from preprocessing import CALIB_SAMPLES, CSV_HEADER, FS, WINDOW, load_csv, mag_baseline_norm, preprocess
+from preprocessing import CALIB_SAMPLES, CSV_HEADER, FS, WINDOW, load_csv, mag_baseline_norm
 
 # Arıza genlikleri eğitimdeki tanımdan alınır (tek kaynak); training/ yalnızca numpy ister.
 sys.path.append(str(pathlib.Path(__file__).resolve().parents[1] / "training"))
@@ -556,35 +554,6 @@ class InjectedSource(SensorSource):
         return v + self._rng.normal(0.0, genlik, 3)
 
 
-# ---------------------------------------------------------------- HALKA TAMPON
-class HalkaTampon:
-    """Son 128 örnek ve ilk 200 örnekten açılış kalibrasyonu (||m0||).
-
-    Kalibrasyon süresince kart sabit durmalıdır. m0_norm geçerli çıkmazsa (NaN) 6-9. kanallar NaN
-    olur ve mag sağlıksız sayılıp maskelenmelidir."""
-
-    def __init__(self):
-        self._veri = np.zeros((WINDOW, 9))
-        self._mag_ilk = np.zeros((CALIB_SAMPLES, 3))
-        self.sayac = 0
-        self.m0_norm = None
-
-    def ekle(self, ornek):
-        self._veri[self.sayac % WINDOW] = np.concatenate([ornek.acc, ornek.gyro, ornek.mag])
-        if self.sayac < CALIB_SAMPLES:
-            self._mag_ilk[self.sayac] = ornek.mag
-        self.sayac += 1
-        if self.sayac == CALIB_SAMPLES:
-            self.m0_norm = taban_norm(self._mag_ilk)
-
-    def pencere(self):
-        """(10,128) float32 ön işlenmiş pencere, en yeni örnek sonda; kalibrasyon bitmediyse None."""
-        if self.m0_norm is None:
-            return None
-        d = np.roll(self._veri, -(self.sayac % WINDOW), axis=0)
-        return np.ascontiguousarray(preprocess(d[:, 0:3], d[:, 3:6], d[:, 6:9], self.m0_norm).T)
-
-
 # ---------------------------------------------------------------- KOMUT SATIRI
 def zamanlama_ozeti(t_ms):
     """Örnekler arası sürenin ortalaması, standart sapması ve 10 ms'den en büyük sapması (ms)."""
@@ -595,6 +564,15 @@ def zamanlama_ozeti(t_ms):
 def olay_dosyasi(yol):
     """kayit.csv -> kayit.olaylar.json"""
     return str(pathlib.Path(yol).with_suffix(".olaylar.json"))
+
+
+def _olay_baslat(kaynak, ilk_ornek):
+    e, m0 = kaynak.enjeksiyon, kaynak.m0_norm
+    # Tam genliğe kaç örnekte ulaşılır: drift WINDOW, magdist yükselme hızına göre; diğerlerinde rampa yok.
+    rampa = {"drift": WINDOW, "magdist": int(np.ceil((WINDOW - 1) / e["yukselme"])) + 1 if e["yukselme"] else None}
+    return {"grup": e["grup"], "tur": e["tur"], "genlik": e["genlik"], "yukselme": e["yukselme"],
+            "etiket": e["etiket"], "ilk_ornek": ilk_ornek, "son_ornek": None, "baslangic_s": None, "bitis_s": None,
+            "rampa_ornek": rampa.get(e["tur"]), "m0_norm_ut": m0 if np.isfinite(m0) else None}
 
 
 def kaydet(kaynak, sure_s, yol, enjekte=None, baslangic=None, bitis=None):
@@ -608,12 +586,14 @@ def kaydet(kaynak, sure_s, yol, enjekte=None, baslangic=None, bitis=None):
         try:
             while len(satirlar) < round(sure_s * FS):
                 if enjekte and len(satirlar) == round(baslangic * FS):
-                    kaynak.enjeksiyon_ac(*enjekte)
+                    try:
+                        kaynak.enjeksiyon_ac(*enjekte)
+                    except RuntimeError as e:           # ör. manyetometre okunamıyorken mag enjeksiyonu
+                        print(f"UYARI: enjeksiyon açılamadı, kayıt enjeksiyonsuz sürüyor: {e}", file=sys.stderr)
+                        enjekte = None
+                        continue
                     print(f"{baslangic:.2f} s: yazılımsal enjeksiyon açıldı: {kaynak.enjeksiyon}")
-                    m0 = kaynak.m0_norm
-                    olay = dict(kaynak.enjeksiyon, ilk_ornek=len(satirlar), son_ornek=None,
-                                rampa_ornek=WINDOW, m0_norm_ut=m0 if np.isfinite(m0) else None)
-                    del olay["etkin"]
+                    olay = _olay_baslat(kaynak, len(satirlar))
                 acik = olay is not None and olay["son_ornek"] is None
                 if acik and bitis is not None and len(satirlar) == round(bitis * FS):
                     kaynak.enjeksiyon_kapat()
@@ -628,9 +608,12 @@ def kaydet(kaynak, sure_s, yol, enjekte=None, baslangic=None, bitis=None):
                 satirlar.append(satir)
         except KeyboardInterrupt:
             print("\nKayıt kullanıcı tarafından durduruldu.")
-    if olay:
+    if olay and olay["ilk_ornek"] < len(satirlar):
         if olay["son_ornek"] is None:                   # enjeksiyon kaydın sonuna kadar sürdü
             olay["son_ornek"] = len(satirlar) - 1
+        # Saniyeler kayıt başından, kayıttaki timestamp_ms'ten (ilk ve son arızalı örnek)
+        olay["baslangic_s"] = round(satirlar[olay["ilk_ornek"]][0] / 1000.0, 4)
+        olay["bitis_s"] = round(satirlar[olay["son_ornek"]][0] / 1000.0, 4)
         with open(olay_dosyasi(yol), "w", encoding="utf-8", newline="\n") as f:
             json.dump({"kayit": os.path.basename(yol), "ornekleme_hz": FS, "ornek_sayisi": len(satirlar),
                        "olaylar": [olay]}, f, ensure_ascii=False, indent=2)
