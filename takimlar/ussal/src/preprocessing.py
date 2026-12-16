@@ -63,6 +63,51 @@ def mag_baseline_norm(mag):
     return float(np.linalg.norm(head[ok].mean(axis=0)))
 
 
+# Açılış hizalaması. Modeller, eğitim verisindeki ivme-manyetik alan açısını öğrenir: BROAD
+# oturumlarının sabit açılış bölümünde ivme yönü ile manyetik alan yönünün iç çarpımı
+# -0.922 ... -0.937'dir (manyetik eğim ~68 derece). Kalibre edilmemiş bir manyetometrede ya da
+# eğimin farklı olduğu bir yerde bu açı tutmaz; o zaman manyetometre, açılışta bir kez hesaplanan
+# sabit bir dönüşle referans açıya getirilir. Açı zaten referansa yakınsa dönüş yapılmaz.
+REF_ACC_MAG_DOT = -0.93
+ALIGN_TOL_DEG = 10.0
+
+
+def mag_alignment(acc_head, mag_head, ref_dot=REF_ACC_MAG_DOT, tol_deg=ALIGN_TOL_DEG):
+    """Sabit açılış bölümünden (N,3 ivme ve manyetometre) 3x3 dönüş matrisi R.
+
+    R, manyetik alan vektörünü ivme ile kendisinin oluşturduğu düzlemde çevirir; ivme-alan açısı
+    referansa gelir, alanın büyüklüğü ve yataydaki yönü (pusula açısı) değişmez. Açı referansa
+    tol_deg'den yakınsa, ya da geçerli örnek yoksa birim matris döner. NaN örnekler atlanır.
+    Yalnızca kart açılışta sabit duruyorsa anlamlıdır (ivme = yerçekimi tepkisi)."""
+    acc = np.asarray(acc_head, dtype=np.float64).reshape(-1, 3)
+    mag = np.asarray(mag_head, dtype=np.float64).reshape(-1, 3)
+    acc = acc[np.isfinite(acc).all(axis=1)]
+    mag = mag[np.isfinite(mag).all(axis=1)]
+    if not len(acc) or not len(mag):
+        return np.eye(3)
+    up, m = acc.mean(axis=0), mag.mean(axis=0)
+    nu, nm = np.linalg.norm(up), np.linalg.norm(m)
+    if nu < 1e-9 or nm < 1e-9:
+        return np.eye(3)
+    up, m = up / nu, m / nm
+    ang = np.arccos(np.clip(up @ m, -1.0, 1.0))
+    ref = np.arccos(np.clip(ref_dot, -1.0, 1.0))
+    if abs(np.degrees(ang - ref)) <= tol_deg:
+        return np.eye(3)
+    axis = np.cross(up, m)
+    if np.linalg.norm(axis) < 1e-9:             # alan ivmeyle aynı doğrultuda: herhangi bir dik eksen
+        axis = np.cross(up, [1.0, 0.0, 0.0] if abs(up[0]) < 0.9 else [0.0, 1.0, 0.0])
+    k = axis / np.linalg.norm(axis)
+    t = ref - ang                               # k etrafında +t dönüş, alanı ivmeden t kadar uzaklaştırır
+    K = np.array([[0.0, -k[2], k[1]], [k[2], 0.0, -k[0]], [-k[1], k[0], 0.0]])
+    return np.eye(3) + np.sin(t) * K + (1.0 - np.cos(t)) * (K @ K)
+
+
+def apply_mag_alignment(mag, R):
+    """(N,3) ya da (3,) manyetometre örneklerine R'yi uygular (NaN örnekler NaN kalır)."""
+    return np.asarray(mag, dtype=np.float64) @ np.asarray(R).T
+
+
 def preprocess(acc, gyr, mag, m0_norm=None):
     """(N,3)x3 SI diziler -> (N,10) float32 Sözleşme B kanalları."""
     if m0_norm is None:
