@@ -54,8 +54,13 @@ def load_csv(path):
 
 
 def mag_baseline_norm(mag):
-    """||m_0||: ilk 200 örneğin vektör ortalamasının normu."""
-    return float(np.linalg.norm(mag[:CALIB_SAMPLES].mean(axis=0)))
+    """||m_0||: ilk 200 örneğin vektör ortalamasının normu.
+    Okunamayan manyetometre örnekleri (Sözleşme A: NaN) ortalamaya katılmaz."""
+    head = np.asarray(mag[:CALIB_SAMPLES], dtype=np.float64)
+    ok = np.isfinite(head).all(axis=1)
+    if not ok.any():
+        raise ValueError("Açılış kalibrasyonunda geçerli manyetometre örneği yok")
+    return float(np.linalg.norm(head[ok].mean(axis=0)))
 
 
 def preprocess(acc, gyr, mag, m0_norm=None):
