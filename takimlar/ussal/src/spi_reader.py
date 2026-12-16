@@ -102,10 +102,12 @@ class CsvReplaySource(SensorSource):
     """Ortak biçimdeki (preprocessing.CSV_HEADER) bir CSV kaydını 100 Hz'de gerçek zamanlıymış gibi oynatır.
 
     timestamp_ms dosyadan değil, örneğin gerçekten verildiği andan gelir. Tüketici geç kalırsa
-    örnek atlanmaz, gecikme kapanana kadar beklemeden verilir."""
+    örnek atlanmaz, gecikme kapanana kadar beklemeden verilir.
+    gercek_zaman=False ise beklenmez ve timestamp_ms tam 10 ms aralıklı üretilir (hızlı deneme için)."""
 
-    def __init__(self, yol):
+    def __init__(self, yol, gercek_zaman=True):
         self.yol = yol
+        self.gercek_zaman = gercek_zaman
 
     def ac(self):
         _, self._acc, self._gyro, self._mag = load_csv(self.yol)
@@ -117,11 +119,13 @@ class CsvReplaySource(SensorSource):
         i = self._i
         if i >= len(self._acc):
             return None
+        self._i += 1
+        if not self.gercek_zaman:
+            return Ornek(i * PERIYOT_S * 1000.0, self._acc[i].copy(), self._gyro[i].copy(), self._mag[i].copy())
         if self._t0 is None:
             self._t0 = time.perf_counter()
         _bekle(self._t0 + i * PERIYOT_S)
         t_ms = 0.0 if i == 0 else (time.perf_counter() - self._t0) * 1000.0
-        self._i += 1
         return Ornek(t_ms, self._acc[i].copy(), self._gyro[i].copy(), self._mag[i].copy())
 
 
