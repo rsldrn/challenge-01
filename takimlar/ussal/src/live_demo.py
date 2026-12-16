@@ -103,9 +103,9 @@ def model_yollari(a):
 class Dongu:
     """Kaynak, motor ve enjeksiyon durumunu bir arada tutar; tuş ve senaryo işlemleri buradan geçer."""
 
-    def __init__(self, kaynak, motor):
+    def __init__(self, kaynak, motor, b_adim=1):
         self.kaynak, self.motor = kaynak, motor
-        self.canli = CanliFdir(motor)
+        self.canli = CanliFdir(motor, b_adim=b_adim)
         self.grup = "gyro"
         self.olaylar = []            # (saniye, açıklama)
         self.t_s = 0.0
@@ -175,7 +175,7 @@ def calistir(a):
              else Icm20948Source(a.aygit))
     kaynak = InjectedSource(taban, seed=a.seed)
     motor = FdirMotoru(*model_yollari(a), saglayici=a.saglayici, kilit=not a.kilitsiz)
-    dongu = Dongu(kaynak, motor)
+    dongu = Dongu(kaynak, motor, a.b_adim)
     senaryo = senaryo_coz(a.senaryo)
     sureler, onceki_ms, onceki_aktif, n = [], None, None, 0
 
@@ -194,8 +194,12 @@ def calistir(a):
             n += 1
             if motor.aktif != onceki_aktif:
                 onceki_aktif = motor.aktif
-                dongu._not(f"karar: {GRUP_ADI[motor.aktif]} sağlıksız, sanal sensör devrede"
-                           if motor.aktif else "karar: tüm sensörler sağlıklı")
+                if not motor.aktif:
+                    dongu._not("karar: tüm sensörler sağlıklı")
+                elif state and state.get("virtual_active"):
+                    dongu._not(f"karar: {GRUP_ADI[motor.aktif]} sağlıksız, sanal sensör devrede")
+                else:
+                    dongu._not(f"karar: {GRUP_ADI[motor.aktif]} sağlıksız, filtreden çıkarıldı")
             if n % EKRAN_ADIMI == 0:
                 konsol.guncelle(state or {}, dongu.alt_bilgi(n))
                 if dongu.tus(klavye.tus()):
@@ -218,6 +222,7 @@ def main():
     p.add_argument("--senaryo", help='zamanlı işlemler, ör. "6:gyro:noise,14:kapat,16:sifirla"')
     p.add_argument("--sure", type=float, help="saniye; verilmezse q tuşuna ya da kaydın sonuna kadar")
     p.add_argument("--kilitsiz", action="store_true", help="arıza kararı kilitlenmesin")
+    p.add_argument("--b-adim", type=int, default=1, help="arıza kilitliyken Model B kaç örnekte bir çalışsın")
     p.add_argument("--hizli", action="store_true", help="csv kaynağında beklemeden oynat (deneme)")
     p.add_argument("--seed", type=int, help="enjeksiyon rastgeleliği için tohum")
     a = p.parse_args()
