@@ -18,10 +18,13 @@ Komut satırı (ortak CSV biçiminde kayıt ve zamanlama özeti):
     python3 spi_reader.py --kaynak icm --sure 60 --cikti kayit.csv
     python3 spi_reader.py --kaynak csv --csv girdi.csv --sure 10 --cikti kayit.csv
     python3 spi_reader.py ... --enjekte gyro:noise --enjekte-baslangic 4 --enjekte-bitis 7
+    python3 spi_reader.py ... --enjekte mag:magdist            (enjeksiyonlu kayıtta kayit.olaylar.json da yazılır)
 """
 import argparse
 import ctypes
+import json
 import os
+import pathlib
 import signal
 import struct
 import sys
@@ -32,6 +35,10 @@ import numpy as np
 
 from preprocessing import CALIB_SAMPLES, CSV_HEADER, FS, WINDOW, load_csv, mag_baseline_norm, preprocess
 
+# Arıza genlikleri eğitimdeki tanımdan alınır (tek kaynak); training/ yalnızca numpy ister.
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[1] / "training"))
+from faults import FAULT_AMPLITUDES, MAGDIST_AMPLITUDE  # noqa: E402
+
 # ---------------------------------------------------------------- AYARLAR
 SPI_AYGIT = "/dev/spidev0.3"      # T3 Gemstone O1 üzerinde doğrulandı
 SPI_HIZ_HZ = 1_000_000            # ICM-20948 üst sınırı 7 MHz
@@ -40,6 +47,7 @@ JIROSKOP_ARALIGI_DPS = 2000       # 250, 500, 1000, 2000
 DLPF_AYARI = 3                    # alçak geçiren süzgeç: ivme 50,4 Hz, jiroskop 51,2 Hz (-3 dB)
 ORNEKLEME_BOLENI = 4              # çip içi örnekleme: 1125 / (1 + 4) = 225 Hz
 MAG_ISARET = (1.0, -1.0, -1.0)    # AK09916 eksenleri -> ivme/jiroskop eksenleri (y ve z ters)
+ISINMA_S = 2.0                    # sıfırlamadan sonra z ivmesinin oturması için beklenen süre
 # ------------------------------------------------------------------------
 
 PERIYOT_S = 1.0 / FS
@@ -195,6 +203,17 @@ class _MagHatasi(Exception):
     pass
 
 
+def taban_norm(mag_ilk):
+    """Açılış kalibrasyonu: ||m0||. Hiç geçerli manyetometre örneği yoksa NaN (mag sağlıksız sayılır).
+
+    Okunamayan örneklerin nasıl ele alınacağına preprocessing.mag_baseline_norm karar verir; o,
+    geçerli örnek bulamazsa ValueError verebilir."""
+    try:
+        return mag_baseline_norm(np.asarray(mag_ilk, dtype=np.float64))
+    except ValueError:
+        return float("nan")
+
+
 class Icm20948Source(SensorSource):
     """ICM-20948 ivme + jiroskop ve çipin dahili I2C master'ı üzerinden AK09916 manyetometre.
 
@@ -252,6 +271,9 @@ class Icm20948Source(SensorSource):
             self._sifirla()
             self._yapilandir()
             self._mag_baslat()
+            # Kartta ölçüldü: sıfırlamadan sonraki ilk ~2 s'de z ivmesi ~0,16 m/s^2 kayarak oturuyor.
+            # Bu süre açılış kalibrasyonuna (ilk 200 örnek) karışmasın diye örnek verilmeden beklenir.
+            time.sleep(ISINMA_S)
         except BaseException:
             self.kapat()
             raise
@@ -421,13 +443,17 @@ class Icm20948Source(SensorSource):
 
 
 # ---------------------------------------------------------------- YAZILIMSAL ARIZA
-# Türler ve genlik aralıkları training/faults.py ile aynıdır; orası değişirse burası da değişmelidir.
+# Türler ve genlik aralıkları training/faults.py'den gelir (FAULT_AMPLITUDES, MAGDIST_AMPLITUDE).
+# drift: sapmanın vektör normu; noise: eksen başına standart sapma; magdist: ek alanın tepe normu.
 # mag genlikleri ||m0|| katıdır (faults.py normalize kanallarda çalışır), burada uT'ye çevrilir.
-ARIZA_TURLERI = ("freeze", "zero", "drift", "noise")
-ARIZA_GENLIKLERI = {
-    "drift": {"acc": (1.0, 4.0), "gyro": (0.15, 1.0), "mag": (0.15, 0.6)},   # sapmanın vektör normu
-    "noise": {"acc": (1.0, 5.0), "gyro": (0.3, 1.5), "mag": (0.1, 0.4)},     # eksen başına standart sapma
-}
+ARIZA_TURLERI = ("freeze", "zero", "drift", "noise", "magdist")     # magdist yalnızca mag
+
+
+def genlik_araligi(grup, tur):
+    """(alt, üst) ya da tür genlik almıyorsa None."""
+    if tur == "magdist":
+        return MAGDIST_AMPLITUDE["amp"]
+    return FAULT_AMPLITUDES[tur][grup] if tur in FAULT_AMPLITUDES else None
 
 
 class InjectedSource(SensorSource):
@@ -438,6 +464,7 @@ class InjectedSource(SensorSource):
       zero    sıfıra düşer
       drift   rastgele yönde WINDOW örnekte doğrusal artan sapma, sonra sabit sapma
       noise   gürültü patlaması
+      magdist mıknatıs yaklaşması (yalnızca mag): sabit yönlü ek alan, karesel yükselip tepe değerde kalır
     Aynı anda tek grup arızalanır. Açılış kalibrasyonu (ilk 200 örnek) bitmeden enjeksiyon açılamaz."""
 
     def __init__(self, kaynak, seed=None):
@@ -456,30 +483,35 @@ class InjectedSource(SensorSource):
         """Ekranda gösterilecek durum: {"etkin", "grup", "tur", "genlik", "etiket"}."""
         e = self._etkin
         if e is None:
-            return {"etkin": False, "grup": None, "tur": None, "genlik": None, "etiket": None}
+            return {"etkin": False, "grup": None, "tur": None, "genlik": None, "yukselme": None,
+                    "etiket": None}
         return {"etkin": True, "grup": e["grup"], "tur": e["tur"], "genlik": e["genlik"],
-                "etiket": "yazılımsal enjeksiyon"}
+                "yukselme": e["yukselme"], "etiket": "yazılımsal enjeksiyon"}
 
     def enjeksiyon_ac(self, grup, tur, genlik=None):
-        """grup: acc | gyro | mag. genlik yalnızca drift/noise içindir: acc m/s^2, gyro rad/s, mag ||m0|| katı;
+        """grup: acc | gyro | mag. genlik drift/noise/magdist içindir (acc m/s^2, gyro rad/s, mag ||m0|| katı);
         verilmezse faults.py aralığından rastgele seçilir."""
         if grup not in ("acc", "gyro", "mag") or tur not in ARIZA_TURLERI:
             raise ValueError(f"Bilinmeyen arıza: {grup}:{tur}")
+        if tur == "magdist" and grup != "mag":
+            raise ValueError("magdist yalnızca mag grubuna uygulanır")
         if self.m0_norm is None:
             raise RuntimeError(f"Enjeksiyon açılış kalibrasyonundan (ilk {CALIB_SAMPLES} örnek) sonra açılabilir")
         if grup == "mag" and not np.isfinite(self.m0_norm):
             raise RuntimeError(f"Manyetometreye enjeksiyon yapılamaz, ||m0|| yok ({self.mag_durumu})")
-        if tur in ARIZA_GENLIKLERI:
-            alt, ust = ARIZA_GENLIKLERI[tur][grup]
+        aralik = genlik_araligi(grup, tur)
+        if aralik is not None:
+            alt, ust = aralik
             genlik = float(self._rng.uniform(alt, ust)) if genlik is None else float(genlik)
             if not alt <= genlik <= ust:
                 raise ValueError(f"{grup}:{tur} genliği {alt}-{ust} aralığında olmalı")
         elif genlik is not None:
             raise ValueError(f"{tur} için genlik verilmez")
         yon = self._rng.normal(size=3)
+        yukselme = float(self._rng.uniform(*MAGDIST_AMPLITUDE["rise"])) if tur == "magdist" else None
         # Tek atama: başka iş parçacığından (ör. klavye) açılıp kapatılması güvenlidir.
         self._etkin = {"grup": grup, "tur": tur, "genlik": genlik, "yon": yon / np.linalg.norm(yon),
-                       "n": 0, "donan": None}
+                       "yukselme": yukselme, "n": 0, "donan": None}
 
     def enjeksiyon_kapat(self):
         self._etkin = None
@@ -498,7 +530,7 @@ class InjectedSource(SensorSource):
         if self.m0_norm is None:
             self._mag_ilk.append(ornek.mag)
             if len(self._mag_ilk) == CALIB_SAMPLES:
-                self.m0_norm = mag_baseline_norm(np.array(self._mag_ilk))
+                self.m0_norm = taban_norm(self._mag_ilk)
         e = self._etkin
         return ornek if e is None else ornek._replace(**{e["grup"]: self._boz(e, getattr(ornek, e["grup"]))})
 
@@ -512,8 +544,11 @@ class InjectedSource(SensorSource):
         if tur == "zero":
             return np.zeros(3)
         genlik = e["genlik"] * (self.m0_norm if e["grup"] == "mag" else 1.0)
+        rampa = min(1.0, n / (WINDOW - 1))
         if tur == "drift":
-            return v + e["yon"] * genlik * min(1.0, n / (WINDOW - 1))
+            return v + e["yon"] * genlik * rampa
+        if tur == "magdist":
+            return v + e["yon"] * genlik * min(1.0, rampa * e["yukselme"]) ** 2
         return v + self._rng.normal(0.0, genlik, 3)
 
 
@@ -521,8 +556,8 @@ class InjectedSource(SensorSource):
 class HalkaTampon:
     """Son 128 örnek ve ilk 200 örnekten açılış kalibrasyonu (||m0||).
 
-    Kalibrasyon süresince kart sabit durmalıdır. Bu 200 örnekten herhangi birinde manyetometre
-    okunamadıysa m0_norm NaN olur; 6-9. kanallar NaN çıkar ve mag sağlıksız sayılıp maskelenmelidir."""
+    Kalibrasyon süresince kart sabit durmalıdır. m0_norm geçerli çıkmazsa (NaN) 6-9. kanallar NaN
+    olur ve mag sağlıksız sayılıp maskelenmelidir."""
 
     def __init__(self):
         self._veri = np.zeros((WINDOW, 9))
@@ -536,7 +571,7 @@ class HalkaTampon:
             self._mag_ilk[self.sayac] = ornek.mag
         self.sayac += 1
         if self.sayac == CALIB_SAMPLES:
-            self.m0_norm = mag_baseline_norm(self._mag_ilk)
+            self.m0_norm = taban_norm(self._mag_ilk)
 
     def pencere(self):
         """(10,128) float32 ön işlenmiş pencere, en yeni örnek sonda; kalibrasyon bitmediyse None."""
@@ -553,9 +588,17 @@ def zamanlama_ozeti(t_ms):
     return float(dt.mean()), float(dt.std()), float(np.abs(dt - PERIYOT_S * 1000.0).max())
 
 
+def olay_dosyasi(yol):
+    """kayit.csv -> kayit.olaylar.json"""
+    return str(pathlib.Path(yol).with_suffix(".olaylar.json"))
+
+
 def kaydet(kaynak, sure_s, yol, enjekte=None, baslangic=None, bitis=None):
-    """Açık kaynağı sure_s boyunca yol'a yazar; (N,10) diziyi döndürür."""
+    """Açık kaynağı sure_s boyunca yol'a yazar; (N,10) diziyi döndürür.
+
+    Enjeksiyon varsa arızalı örnek aralığı ve genlik, kaydın yanına olay dosyası olarak yazılır."""
     satirlar = []
+    olay = None
     with open(yol, "x", encoding="utf-8", newline="\n") as f:      # var olan kaydın üzerine yazmaz
         f.write(CSV_HEADER + "\n")
         try:
@@ -563,9 +606,15 @@ def kaydet(kaynak, sure_s, yol, enjekte=None, baslangic=None, bitis=None):
                 if enjekte and len(satirlar) == round(baslangic * FS):
                     kaynak.enjeksiyon_ac(*enjekte)
                     print(f"{baslangic:.2f} s: yazılımsal enjeksiyon açıldı: {kaynak.enjeksiyon}")
-                if enjekte and bitis is not None and len(satirlar) == round(bitis * FS):
+                    m0 = kaynak.m0_norm
+                    olay = dict(kaynak.enjeksiyon, ilk_ornek=len(satirlar), son_ornek=None,
+                                rampa_ornek=WINDOW, m0_norm_ut=m0 if np.isfinite(m0) else None)
+                    del olay["etkin"]
+                acik = olay is not None and olay["son_ornek"] is None
+                if acik and bitis is not None and len(satirlar) == round(bitis * FS):
                     kaynak.enjeksiyon_kapat()
                     print(f"{bitis:.2f} s: yazılımsal enjeksiyon kapatıldı")
+                    olay["son_ornek"] = len(satirlar) - 1
                 ornek = kaynak.oku()
                 if ornek is None:
                     print("Kaynak, istenen süre dolmadan bitti.")
@@ -575,6 +624,14 @@ def kaydet(kaynak, sure_s, yol, enjekte=None, baslangic=None, bitis=None):
                 satirlar.append(satir)
         except KeyboardInterrupt:
             print("\nKayıt kullanıcı tarafından durduruldu.")
+    if olay:
+        if olay["son_ornek"] is None:                   # enjeksiyon kaydın sonuna kadar sürdü
+            olay["son_ornek"] = len(satirlar) - 1
+        with open(olay_dosyasi(yol), "w", encoding="utf-8", newline="\n") as f:
+            json.dump({"kayit": os.path.basename(yol), "ornekleme_hz": FS, "ornek_sayisi": len(satirlar),
+                       "olaylar": [olay]}, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        print(f"Olay dosyası -> {olay_dosyasi(yol)}")
     return np.array(satirlar, dtype=np.float64).reshape(-1, 10)
 
 
@@ -599,7 +656,8 @@ def main():
     enjekte = None
     if a.enjekte:
         enjekte = tuple(a.enjekte.split(":"))
-        if len(enjekte) != 2 or enjekte[0] not in ("acc", "gyro", "mag") or enjekte[1] not in ARIZA_TURLERI:
+        if (len(enjekte) != 2 or enjekte[0] not in ("acc", "gyro", "mag") or enjekte[1] not in ARIZA_TURLERI
+                or (enjekte[1] == "magdist" and enjekte[0] != "mag")):
             p.error(f"geçersiz --enjekte: {a.enjekte}")
         if a.enjekte_baslangic < CALIB_SAMPLES / FS:
             p.error("--enjekte-baslangic açılış kalibrasyonundan (2 s) önce olamaz")
