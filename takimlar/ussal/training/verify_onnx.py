@@ -30,6 +30,10 @@ for f, (iname, ishape, oname, oshape, cal, key) in SPEC.items():
     if key == "a" and os.path.exists(os.path.join(d, "calib_labels.npy")):
         lab = np.load(os.path.join(d, "calib_labels.npy"))
         checks["calib doğruluk (ORT)"] = float((ys.argmax(1) == lab).mean())
+    # INT8 giriş benzetimi: tek ölçekli (2'nin kuvveti) nicemlemede en küçük kanal kaç adım kaplıyor?
+    amax = np.abs(c).max(axis=(0, 2, 3)); step = 2.0 ** np.ceil(np.log2(np.abs(c).max() / 127))
+    checks["INT8 adım / en dar kanal aralığı"] = (float(step), float(amax[amax > 0].min()))
+    ok &= amax[amax > 0].min() >= 8 * step   # her kanal en az ~8 adım
     checks["parametre"] = int(sum(np.prod(t.dims) for t in g.initializer))
     print("==", f); [print(f"  {k}: {v}") for k, v in checks.items()]
     ok &= checks["isim/şekil uygun"] and checks["float32"] and checks["yasak op yok"] and checks["stride simetrik"] and checks["ORT çıktı sonlu"][1]

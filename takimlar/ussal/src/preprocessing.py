@@ -7,8 +7,10 @@ Giriş: Sözleşme A CSV'si (timestamp_ms,ax,ay,az,gx,gy,gz,mx,my,mz; SI birimle
   6-8 m_t / ||m_0||             (||m_0||: kaydın ilk 200 örneğinin vektör ortalamasının normu)
   9   ||m_t|| / ||m_0|| - 1     (manyetik şiddet sapması)
 
-Not: Ağın içindeki ölçekleme (ör. ivme / 9.81) ONNX'e gömülür; bu dosyadaki matematik
-değişmez. ACC_SCALE değişirse değişiklik protokolü işletilmelidir.
+Not: Pencere matematiği (yukarıdaki 10 kanal) değişmez. ONNX giriş/çıkışı ise normalize
+birimlerdedir (Sözleşme C): modele veri yalnızca to_model_a_input / to_model_b_input ile verilir,
+Model B çıkışı from_model_b_output ile fiziksel birime döner. ACC_SCALE değişirse değişiklik
+protokolü işletilmelidir.
 """
 import numpy as np
 
@@ -17,6 +19,25 @@ WINDOW = 128
 CALIB_SAMPLES = 200          # açılış kalibrasyonu: ilk 2 sn
 ACC_SCALE = 1.0              # Sözleşme B: isteğe bağlı /9.81 — karar verilmedi, 1.0
 CSV_HEADER = "timestamp_ms,ax,ay,az,gx,gy,gz,mx,my,mz"
+
+# Model giriş/çıkış ölçekleri (Sözleşme C). INT8'de giriş tensörü tek ölçekle nicemlenir; ham
+# birimlerde ivme ~±50, şiddet sapması ~±0.1 olduğundan sapma kanalı bir adımın altında kalıp
+# silinir. Bu ölçeklerle tüm kanallar ~±1-5 aralığına gelir.
+_G = 9.81 * ACC_SCALE
+NET_IN_SCALE_10 = np.array([1 / _G] * 3 + [0.5] * 3 + [1.0] * 3 + [10.0], np.float32)
+NET_IN_SCALE_13 = np.concatenate([NET_IN_SCALE_10, np.ones(3, np.float32)])
+NET_OUT_SCALE_9 = np.array([_G] * 3 + [2.0] * 3 + [1.0] * 3, np.float32)
+# Şiddet sapması ölçeklemeden önce kırpılır: güçlü mıknatısta sapma ~3'e (x10 ile ~30'a) çıkıp
+# tek INT8 ölçeğini büyütür ve diğer kanalları kabalaştırırdı. ±0.5 üstü zaten açık mag arızası.
+DEV_CLIP = 0.5
+
+
+def net_input(x):
+    """(..., C>=10, T) pencere(ler) -> ONNX'e verilecek normalize giriş (sapma kırpılır)."""
+    x = np.array(x, dtype=np.float32, copy=True)
+    x[..., 9, :] = np.clip(x[..., 9, :], -DEV_CLIP, DEV_CLIP)
+    scale = NET_IN_SCALE_10 if x.shape[-2] == 10 else NET_IN_SCALE_13
+    return x * scale[:, None]
 
 ACC, GYRO, MAG = slice(0, 3), slice(3, 6), slice(6, 10)   # 10 kanallı düzende gruplar
 GROUP_SLICES = {"acc": ACC, "gyro": GYRO, "mag": MAG}
@@ -33,8 +54,13 @@ def load_csv(path):
 
 
 def mag_baseline_norm(mag):
-    """||m_0||: ilk 200 örneğin vektör ortalamasının normu."""
-    return float(np.linalg.norm(mag[:CALIB_SAMPLES].mean(axis=0)))
+    """||m_0||: ilk 200 örneğin vektör ortalamasının normu.
+    Okunamayan manyetometre örnekleri (Sözleşme A: NaN) ortalamaya katılmaz."""
+    head = np.asarray(mag[:CALIB_SAMPLES], dtype=np.float64)
+    ok = np.isfinite(head).all(axis=1)
+    if not ok.any():
+        raise ValueError("Açılış kalibrasyonunda geçerli manyetometre örneği yok")
+    return float(np.linalg.norm(head[ok].mean(axis=0)))
 
 
 def preprocess(acc, gyr, mag, m0_norm=None):
@@ -59,8 +85,8 @@ def sliding_windows(x, stride=WINDOW // 2):
 
 
 def to_model_a_input(win):
-    """(10,128) -> x_in (1,10,1,128)."""
-    return np.ascontiguousarray(win, dtype=np.float32)[None, :, None, :]
+    """(10,128) -> x_in (1,10,1,128), normalize birimlerde."""
+    return np.ascontiguousarray(net_input(win))[None, :, None, :]
 
 
 def mask_window(win, health):
@@ -77,5 +103,10 @@ def mask_window(win, health):
 
 
 def to_model_b_input(win, health):
-    """(10,128) -> x_masked (1,13,1,128)."""
-    return mask_window(win, health)[None, :, None, :]
+    """(10,128) -> x_masked (1,13,1,128), normalize birimlerde."""
+    return np.ascontiguousarray(net_input(mask_window(win, health)))[None, :, None, :]
+
+
+def from_model_b_output(y):
+    """y_recon (1,9,1,128) normalize -> fiziksel birimler (m/s^2*ACC_SCALE, rad/s, mag/||m0||)."""
+    return np.asarray(y, dtype=np.float32) * NET_OUT_SCALE_9[None, :, None, None]

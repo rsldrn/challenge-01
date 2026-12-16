@@ -14,6 +14,16 @@ from preprocessing import WINDOW, ACC_SCALE
 # İvme genlikleri m/s^2 cinsinden yazıldı; kanal ölçeği (ACC_SCALE) ile çarpılır.
 S = ACC_SCALE
 
+# Arıza genlik aralıkları (uniform alt, üst). Canlı demodaki yazılımsal enjeksiyon
+# (spi_reader.py) bu sabitleri doğrudan import eder; değiştirmek modeli ve test setini değiştirir.
+# acc m/s^2 (ACC_SCALE öncesi), gyro rad/s, mag ||m0|| katı
+FAULT_AMPLITUDES = {
+    "drift": {"acc": (1.0, 4.0), "gyro": (0.15, 1.0), "mag": (0.15, 0.6)},
+    "noise": {"acc": (1.0, 5.0), "gyro": (0.3, 1.5), "mag": (0.1, 0.4)},
+}
+# magdist: ek alan genliği ||m0|| katı; "rise" yükselme hızı (rampa çarpanı, 1 = pencere sonunda tepe)
+MAGDIST_AMPLITUDE = {"amp": (0.3, 3.0), "rise": (1.0, 3.0)}
+
 GROUP_OF_CLASS = {1: "acc", 2: "gyro", 3: "mag"}
 FAULT_TYPES = {"acc": ["freeze", "zero", "drift", "noise"],
                "gyro": ["freeze", "zero", "drift", "noise"],
@@ -22,6 +32,14 @@ FAULT_TYPES = {"acc": ["freeze", "zero", "drift", "noise"],
 
 def _recompute_dev(win):
     win[9] = np.linalg.norm(win[6:9], axis=0) - 1.0
+
+
+def _draw_amplitudes(ftype, rng):
+    """Üç grubun hepsi için sırayla (acc, gyro, mag) çeker; yalnızca biri kullanılır.
+    Çağrı sayısı ve sırası eski kodla aynı kalmalı: aynı seed aynı arızaları (ve test setini) üretir."""
+    r = FAULT_AMPLITUDES[ftype]
+    return {"acc": S * rng.uniform(*r["acc"]), "gyro": rng.uniform(*r["gyro"]),
+            "mag": rng.uniform(*r["mag"])}
 
 
 def inject(win, cls, rng, ftype=None, onset=None, min_len=24):
@@ -42,17 +60,15 @@ def inject(win, cls, rng, ftype=None, onset=None, min_len=24):
     elif ftype == "zero":
         w[s, onset:] = 0.0
     elif ftype == "drift":
-        amp = {"acc": S * rng.uniform(1.0, 4.0), "gyro": rng.uniform(0.15, 1.0),
-               "mag": rng.uniform(0.15, 0.6)}[g]
+        amp = _draw_amplitudes("drift", rng)[g]
         w[s, onset:] += d * amp * ramp
     elif ftype == "noise":
-        sd = {"acc": S * rng.uniform(1.0, 5.0), "gyro": rng.uniform(0.3, 1.5),
-              "mag": rng.uniform(0.1, 0.4)}[g]
+        sd = _draw_amplitudes("noise", rng)[g]
         w[s, onset:] += rng.normal(0, sd, size=(3, L)).astype(np.float32)
     elif ftype == "magdist":
         # mıknatıs yaklaşması: gövde ekseninde sabit yönlü, yükselen ek alan (taban normun 0.3-3 katı)
-        amp = rng.uniform(0.3, 3.0)
-        shape = np.clip(ramp * rng.uniform(1.0, 3.0), 0, 1) ** 2
+        amp = rng.uniform(*MAGDIST_AMPLITUDE["amp"])
+        shape = np.clip(ramp * rng.uniform(*MAGDIST_AMPLITUDE["rise"]), 0, 1) ** 2
         w[s, onset:] += d * amp * shape
     else:
         raise ValueError(ftype)

@@ -6,8 +6,8 @@ import numpy as np
 import torch
 from preprocessing import ACC_SCALE
 
-# Ağ içi sabit ölçekler (yalnız eğitimi kolaylaştırır; dışa aktarımda Conv ağırlıklarına gömülür,
-# böylece ONNX girişi/çıkışı birebir Sözleşme B/C birimlerindedir).
+# Ağ içi sabit ölçekler (yalnız eğitimi kolaylaştırır). Dışa aktarımda ONNX giriş/çıkışı
+# preprocessing.NET_*_SCALE birimlerine çevrilir (export.py, Sözleşme C).
 # ACC_SCALE (Sözleşme B açık sorusu: /9.81) değişirse ağ içi ölçek otomatik uyum sağlar.
 G_CH = 9.81 * ACC_SCALE          # ivme kanalında 1 g'nin sayısal değeri
 IN_SCALE_10 = np.array([1 / G_CH] * 3 + [1 / 2.0] * 3 + [1.0] * 4, np.float32)
