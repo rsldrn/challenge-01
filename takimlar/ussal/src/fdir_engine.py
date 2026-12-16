@@ -154,9 +154,9 @@ class FdirMotoru:
 
 # Model B'nin güvenilir çıktısı pencerenin 111. sütunu (sonraki 16 örnek bağlam olarak kullanılır).
 SANAL_SUTUN = 111
-# Sanal sensör yalnızca jiroskop için kullanılır. İvme ya da manyetometre arızasında o sensör filtreden
-# çıkarılır (Madgwick 6 eksen / yalnız jiro ile sürer); denemelerde bu, sanal ivme/mag vermekten
-# daha az hata verdi. Jiroskop sanalken filtre ivme/mag düzeltmesine daha çok güvenir (BETA_SANAL_JIRO).
+# Sanal sensör kullanılacak gruplar. İvme ya da manyetometre arızasında o sensör filtreden çıkarılır
+# (Madgwick 6 eksen / yalnız jiro ile sürer). Jiroskop sağlıksızken filtre ivme/mag düzeltmesine daha
+# çok güvenir (BETA_SANAL_JIRO). CanliFdir(..., sanal_gruplar=()) ile sanal hiç kullanılmaz.
 SANAL_GRUPLAR = ("gyro",)
 BETA_SANAL_JIRO = 0.3
 
@@ -234,10 +234,11 @@ class CanliFdir:
                 self._karar["latency_ms"] = self._karar.get("latency_ms_a", 0.0) + ms
             self._b_sayac += 1
             sanal = {aktif: self._sanal[aktif]}
-            self.yon.fdir.beta = self.beta_sanal_jiro if aktif == "gyro" else self._beta
         else:
             self._sanal, self._b_sayac = None, 0
-            self.yon.fdir.beta = self._beta
+        # Jiroskop sağlıksızken (sanal da olsa, filtreden çıkarılmış da olsa) ivme/mag düzeltmesine
+        # daha çok güvenilir; sanal_gruplar=() ile jiroskop yalnızca filtreden çıkarılır.
+        self.yon.fdir.beta = self.beta_sanal_jiro if aktif == "gyro" else self._beta
         raw, fdir = self.yon.guncelle(acc, gyro, mag, saglik=saglik, sanal=sanal, dt=dt)
         state = {k: v for k, v in self._karar.items() if k not in ("y_recon", "latency_ms_a")}
         state["sensor_health"] = saglik
@@ -260,10 +261,11 @@ def main():
     p.add_argument("--kilitsiz", action="store_true", help="arıza kararı kilitlenmesin (kayıttan deneme)")
     p.add_argument("--hiz", type=float, default=1.0)
     p.add_argument("--b-adim", type=int, default=1, help="kilitliyken Model B kaç örnekte bir çalışsın")
+    p.add_argument("--sanalsiz", action="store_true", help="sanal sensör kullanma; arızalı sensör yalnızca filtreden çıkar")
     a = p.parse_args()
 
     motor = FdirMotoru(a.model_a, a.model_b, a.artifacts_a, a.artifacts_b, a.saglayici, kilit=not a.kilitsiz)
-    canli = CanliFdir(motor, b_adim=a.b_adim)
+    canli = CanliFdir(motor, b_adim=a.b_adim, sanal_gruplar=() if a.sanalsiz else SANAL_GRUPLAR)
     t, acc, gyro, mag = csv_oku(a.csv)
     print(f"Sağlayıcı: {motor.provider}")
 
