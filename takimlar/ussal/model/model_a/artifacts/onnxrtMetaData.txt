@@ -1,0 +1,7 @@
+numGraphNodes=25
+0:subGraphName=subgraph_0
+0:numInputs=1
+0:numOutputs=1
+0:inputIdx=0
+0:inDataNames=x_in
+0:outDataNames=logits
