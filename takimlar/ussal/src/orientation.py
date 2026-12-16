@@ -24,8 +24,19 @@ BETA = 0.05        # Madgwick kazancı: büyüdükçe ivme/manyetometreye daha h
 
 
 def _normalize(v):
+    """Birim vektör; sıfıra yakın ya da NaN/inf içeren vektör için None (ölçüm yok sayılır)."""
+    v = np.asarray(v, dtype=np.float64)
     n = float(np.linalg.norm(v))
-    return None if n < 1e-9 else np.asarray(v, dtype=np.float64) / n
+    return v / n if np.isfinite(n) and n >= 1e-9 else None
+
+
+def _gecerli_ortalama(ornekler):
+    """(N,3) örneklerin, NaN/inf içermeyen satırlarının ortalaması; geçerli satır yoksa None."""
+    if ornekler is None:
+        return None
+    x = np.asarray(ornekler, dtype=np.float64).reshape(-1, 3)
+    x = x[np.all(np.isfinite(x), axis=1)]
+    return x.mean(axis=0) if len(x) else None
 
 
 def euler_den_kuaterniyon(roll, pitch, yaw):
@@ -168,9 +179,11 @@ class IkiliYonelim:
         self.raw = Madgwick(dt, beta)
         self.fdir = Madgwick(dt, beta)
 
-    def baslat(self, acc_ornekleri, mag_ornekleri):
-        acc0 = np.mean(np.asarray(acc_ornekleri, dtype=np.float64), axis=0)
-        mag0 = np.mean(np.asarray(mag_ornekleri, dtype=np.float64), axis=0)
+    def baslat(self, acc_ornekleri, mag_ornekleri=None):
+        """Açılış: ivmeden roll/pitch, manyetometreden yaw. NaN içeren örnekler ortalamaya katılmaz;
+        manyetometre hiç yoksa (None ya da tümü NaN) yaw 0'dan başlar."""
+        acc0 = _gecerli_ortalama(acc_ornekleri)
+        mag0 = _gecerli_ortalama(mag_ornekleri)
         self.raw.baslat(acc0, mag0)
         self.fdir.baslat(acc0, mag0)
 
