@@ -1,4 +1,4 @@
-"""Klasik baz çizgiler (Sözleşme: Zeynep Sude).
+"""Klasik baz çizgiler.
 
 (1) chi2_detector: jiroskopla ileri yayılan yerçekimi/manyetik yön tahmininin yenilik (innovation)
     chi-kare testi + norm kontrolleri, sabit eşikli 4 sınıf karar kuralı.
