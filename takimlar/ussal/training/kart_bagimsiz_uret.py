@@ -10,7 +10,7 @@ Kullanım:
       [--adet 10] [--seed 2026] [--eksen yz] [--model <model_a.onnx>]
 
 Kayıt klasörü (kart_degerlendir.py ile aynı biçim):
-  olaylar.csv    dosya,grup,tur,ilk_ornek,son_ornek,... (arıza enjekte edilen her kayıt için bir satır)
+  olaylar.csv    (ya da <önek>_olaylar.csv, ya da --olaylar) dosya,grup,tur,ilk_ornek,son_ornek,... (arıza enjekte edilen her kayıt için bir satır)
   *.csv          Sözleşme A kayıtları. olaylar.csv'de satırı olmayan kayıtlar arızasız sayılır
                  (durağan ya da hareketli; Normal havuzu bunların hepsinden çekilir).
 
@@ -29,9 +29,23 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import argparse, glob, hashlib, os
 import numpy as np
 from preprocessing import mag_baseline_norm, WINDOW, CSV_HEADER
-from kart_degerlendir import CLS, events, windows
+import csv
+from kart_degerlendir import CLS, windows
 
 SINIFLAR = ["normal", "ivme", "jiroskop", "manyetometre"]
+
+
+def events(folder, path=None):
+    """Olay dosyası: --olaylar ile verilen, yoksa klasördeki olaylar.csv ya da *_olaylar.csv (tek olmalı).
+    Kullanılan sütunlar: dosya, grup, tur, ilk_ornek, son_ornek (diğerleri yok sayılır)."""
+    if path is None:
+        c = sorted(glob.glob(os.path.join(folder, "olaylar.csv")) + glob.glob(os.path.join(folder, "*_olaylar.csv")))
+        if len(c) > 1:
+            sys.exit(f"Birden fazla olay dosyası var, --olaylar ile seçin: {c}")
+        if not c:
+            return {}, None
+        path = c[0]
+    return {r["dosya"]: r for r in csv.DictReader(open(path))}, os.path.basename(path)
 
 
 def sha256(path):
@@ -67,6 +81,7 @@ def old_windows(folder):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("kayit"); ap.add_argument("out")
+    ap.add_argument("--olaylar", default=None, help="olay dosyası (varsayılan: klasördeki *olaylar.csv)")
     ap.add_argument("--kart", required=True, help="kaydın alındığı kart (ör. o1-15); aciklama.csv'ye yazılır")
     ap.add_argument("--haric", nargs="*", default=[], help="kullanılmaması gereken eski kayıtlar")
     ap.add_argument("--eski-pencereler", default=None, help="eski alt kümenin ornekler/ klasörü")
@@ -77,8 +92,9 @@ def main():
     a = ap.parse_args()
     rng = np.random.default_rng(a.seed)
 
-    ev = events(a.kayit)
-    kayitlar = sorted(n for n in map(os.path.basename, glob.glob(os.path.join(a.kayit, "*.csv"))) if n != "olaylar.csv")
+    ev, ev_dosya = events(a.kayit, a.olaylar)
+    kayitlar = sorted(n for n in map(os.path.basename, glob.glob(os.path.join(a.kayit, "*.csv")))
+                      if n != ev_dosya and not n.endswith("olaylar.csv"))
     eksik = [n for n in ev if n not in kayitlar]
     if eksik:
         sys.exit(f"olaylar.csv'de olup klasörde olmayan kayıt: {eksik}")
