@@ -48,18 +48,19 @@ Jüri Heyeti'nin modeli test etmesi için gereken test verisini bu klasöre koyu
   Yeniden üretme: `python training/kart_bagimsiz_uret.py <kayit_klasoru> <cikti> --kart kartB
   --olaylar <kayit_klasoru>/<olay_dosyasi>.csv --eski-pencereler test-seti/ek_gercek_kart/ornekler`
 
-## Sonuçlar (model_v3, #11)
+## Sonuçlar (model_v4, #16)
 
-Bu sette (400 pencere) model_v3, C7x INT8 (TIDL benzetimi; onnxruntime, `to_model_a_input` /
-`from_model_b_output`):
+Repodaki model v4 (Model A v4, Model B v3 derlemesi). C7x INT8, kartta `olcum/calistir.py`; v3 kıyas için:
 
-| | Değer |
-|---|---|
-| Model A makro-F1 | 0,851 (FP32 0,850) |
-| Normal'de yanlış alarm | %2 |
-| C7x ↔ CPU karar uyumu | %99 |
-| Sanal jiroskop R² (Model B, normal pencereler) | 0,741 |
-| Gerçek mıknatıs (`ek_gercek_miknatis/`) | 13/13 mag arızası |
+| | model_v3 (#11) | model_v4 (#16) |
+|---|---|---|
+| Model A makro-F1 (400 pencere) | 0,851 | 0,844 (C7x 0,8442) |
+| Normal'de yanlış alarm | %2 | %2 |
+| Manyetometre F1 | 0,964 | 0,947 |
+| C7x ↔ CPU karar uyumu | %99 | %98 |
+| Sanal jiroskop R² (Model B, normal pencereler) | 0,741 | 0,741 (Model B v3 ile aynı) |
+| `ek_gercek_kart_bagimsiz/` (Kart B) makro-F1 | 0,746 | 0,753 (**v4 için bağımsız değil**) |
+| Gerçek mıknatıs (`ek_gercek_miknatis/`) | 13/13 mag arızası | — |
 
 ### Gerçek kart (Model A, FP32, onnxruntime)
 
