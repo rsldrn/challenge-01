@@ -22,8 +22,10 @@ ilk 2 saniye açılış kalibrasyonudur, kart o sırada sabit durmalıdır.
 Bitişte döngü süresi, atlanan örnek sayısı ve olayların zaman çizelgesi yazılır.
 """
 import argparse
+import multiprocessing
 import os
 import pathlib
+import queue
 import signal
 import sys
 import time
@@ -38,7 +40,53 @@ from tui_console import Konsol
 GRUP_TUSLARI = {"1": "acc", "2": "gyro", "3": "mag"}
 TUR_TUSLARI = {"f": "freeze", "z": "zero", "d": "drift", "n": "noise", "m": "magdist"}
 GRUP_ADI = {"acc": "İVME", "gyro": "JİROSKOP", "mag": "MANYETOMETRE"}
-EKRAN_ADIMI = 5          # her 5 örnekte bir ekran güncellenir (20 Hz)
+EKRAN_ADIMI = 10         # her 10 örnekte bir ekran güncellenir (10 Hz)
+
+
+def _ekran_sureci(kuyruk, yenileme_hz):
+    """Ayrı süreçte çalışır ve konsolu çizer. Çizim kart işlemcisinde on milisaniyeler sürdüğü için
+    sensör döngüsüyle aynı süreçte yapılırsa örnek kaçırılır."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)        # Ctrl+C'yi ana süreç karşılar ve ekranı kapatır
+    ilk = kuyruk.get()                                  # açılış iletileri bitene kadar ekran açılmaz
+    if ilk is None:
+        return
+    with Konsol(yenileme_hz=yenileme_hz) as konsol:
+        konsol.guncelle(*ilk)
+        while (mesaj := kuyruk.get()) is not None:
+            konsol.guncelle(*mesaj)
+
+
+class Ekran:
+    """Konsolu ayrı süreçte çalıştırır; guncelle() beklemez, ekran yetişemezse kare atlanır."""
+
+    def __init__(self, yenileme_hz=10):
+        self._kuyruk = multiprocessing.Queue(maxsize=4)
+        self._surec = multiprocessing.Process(target=_ekran_sureci, args=(self._kuyruk, yenileme_hz), daemon=True)
+        self._surec.start()
+
+    def guncelle(self, state, alt_bilgi):
+        try:
+            self._kuyruk.put_nowait((state, alt_bilgi))
+        except queue.Full:
+            pass
+
+    def kapat(self):
+        try:
+            self._kuyruk.put(None, timeout=1.0)
+        except queue.Full:
+            pass
+        self._surec.join(timeout=3.0)
+        if self._surec.is_alive():
+            self._surec.terminate()
+
+
+def oncelik_yukselt():
+    """Sensör döngüsüne gerçek zaman önceliği verir (root gerekir); verilemezse False döner."""
+    try:
+        os.sched_setscheduler(0, os.SCHED_FIFO, os.sched_param(20))
+        return True
+    except (AttributeError, OSError):
+        return False
 
 
 class Klavye:
@@ -171,15 +219,25 @@ class Dongu:
 
 
 def calistir(a):
+    yollar = model_yollari(a)
+    ekran = Ekran()             # hızlandırıcı ve sensör açılmadan önce ayrılır; ilk kareye kadar bekler
+    try:
+        return _dongu(a, yollar, ekran)
+    finally:
+        ekran.kapat()
+
+
+def _dongu(a, yollar, konsol):
     taban = (CsvReplaySource(a.csv, gercek_zaman=not a.hizli) if a.kaynak == "csv"
              else Icm20948Source(a.aygit))
     kaynak = InjectedSource(taban, seed=a.seed)
-    motor = FdirMotoru(*model_yollari(a), saglayici=a.saglayici, kilit=not a.kilitsiz)
+    motor = FdirMotoru(*yollar, saglayici=a.saglayici, kilit=not a.kilitsiz)
     dongu = Dongu(kaynak, motor, a.b_adim)
     senaryo = senaryo_coz(a.senaryo)
     sureler, onceki_ms, onceki_aktif, n = [], None, None, 0
+    oncelik = False if a.onceliksiz else oncelik_yukselt()
 
-    with kaynak, Klavye() as klavye, Konsol() as konsol:
+    with kaynak, Klavye() as klavye:
         while a.sure is None or n < round(a.sure * FS):
             ornek = kaynak.oku()
             if ornek is None:
@@ -206,7 +264,7 @@ def calistir(a):
                     break
             if state is not None:
                 sureler.append((time.perf_counter() - t0) * 1000.0)
-    return n, np.array(sureler), dongu, motor, taban
+    return n, np.array(sureler), dongu, motor, taban, oncelik
 
 
 def main():
@@ -224,6 +282,7 @@ def main():
     p.add_argument("--kilitsiz", action="store_true", help="arıza kararı kilitlenmesin")
     p.add_argument("--b-adim", type=int, default=1, help="arıza kilitliyken Model B kaç örnekte bir çalışsın")
     p.add_argument("--hizli", action="store_true", help="csv kaynağında beklemeden oynat (deneme)")
+    p.add_argument("--onceliksiz", action="store_true", help="sensör döngüsüne gerçek zaman önceliği verme")
     p.add_argument("--seed", type=int, help="enjeksiyon rastgeleliği için tohum")
     a = p.parse_args()
     if a.kaynak == "csv" and not a.csv:
@@ -239,13 +298,14 @@ def main():
             signal.signal(getattr(signal, ad), lambda *_: sys.exit("Süreç sonlandırıldı."))
 
     try:
-        n, sureler, dongu, motor, taban = calistir(a)
+        n, sureler, dongu, motor, taban, oncelik = calistir(a)
     except KeyboardInterrupt:
         sys.exit("\nDurduruldu.")
     except (OSError, ValueError) as e:
         sys.exit(f"HATA: {e}")
 
-    print(f"\nİşlenen örnek: {n}  |  sağlayıcı: {motor.provider}  |  manyetometre: {taban.mag_durumu}")
+    print(f"\nİşlenen örnek: {n}  |  sağlayıcı: {motor.provider}  |  manyetometre: {taban.mag_durumu}  |  "
+          f"gerçek zaman önceliği: {'var' if oncelik else 'yok'}")
     if len(sureler):
         print(f"Örnek başına işlem süresi (motor + yönelim): ortalama {sureler.mean():.2f} ms, "
               f"p95 {np.percentile(sureler, 95):.2f} ms, en büyük {sureler.max():.2f} ms; "
