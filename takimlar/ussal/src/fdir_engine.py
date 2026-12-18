@@ -89,7 +89,7 @@ def _softmax(z):
 
 class FdirMotoru:
     def __init__(self, model_a, model_b, artifacts_a=None, artifacts_b=None, saglayici="auto",
-                 esik=0.7, giris_say=6, kilit=True, cikis_say=3, sanal_gruplar=("gyro",)):
+                 esik=0.7, giris_say=6, kilit=True, cikis_say=3, sanal_gruplar=()):
         self.oturum_a = oturum_ac(model_a, artifacts_a, saglayici)
         self.oturum_b = oturum_ac(model_b, artifacts_b, saglayici)
         self.provider = self.oturum_a.get_providers()[0]

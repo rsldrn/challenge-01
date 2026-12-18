@@ -70,7 +70,8 @@ def _durum_paneli(state):
 
     sinif = state.get("fault_class", 0)
     guven = state.get("fault_conf", 0.0)
-    ariza = Text(f"{SINIF_ADLARI.get(sinif, '?')}  ({guven:.0%})",
+    # Normal kararda yüzde gösterilmez (kilit yokken güven 1 - anlık arıza güvenidir, kafa karıştırır).
+    ariza = Text(SINIF_ADLARI.get(sinif, "?") if sinif == 0 else f"{SINIF_ADLARI.get(sinif, '?')}  ({guven:.0%})",
                  style="bold green" if sinif == 0 else "bold dark_orange")
     if state.get("kilitli"):
         ariza.append("  KİLİTLİ", style="bold reverse dark_orange")
