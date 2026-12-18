@@ -13,8 +13,8 @@ Neural FDIR çıkarım motoru (Sözleşme C ve D).
    (PC'de deneme ve CPU/C7x kıyası için).
 
 2) CanliFdir: örnekleri (acc, gyro, mag; SI birim) tek tek alır, ilk 200 örnekle
-   kalibre olur, her `adim` örnekte bir Model A'yı çalıştırır. Jiroskop arızası kilitliyken Model B'den
-   sanal jiroskop üretir (111. sütun); ivme/mag arızasında o sensörü filtreden çıkarır. Sonucu
+   kalibre olur, her `adim` örnekte bir Model A'yı çalıştırır, kilitli arızada o sensörü korumalı
+   filtreden çıkarır (isteğe bağlı: jiroskop için Model B'nin sanal jiroskobu, 111. sütun). Sonucu
    orientation.IkiliYonelim'e verir ve Sözleşme D'deki
    state sözlüğünün tamamını döndürür (tui_console.py doğrudan basar).
 
@@ -38,6 +38,7 @@ Kayıttan deneme:
     python fdir_engine.py kayit.csv --model-a model_a.onnx --model-b model_b.onnx [--konsol]
 """
 import argparse
+import sys
 import time
 from collections import deque
 
@@ -59,10 +60,15 @@ CPU = "CPUExecutionProvider"
 
 
 def oturum_ac(model_yolu, artifacts=None, tercih="auto"):
-    """tercih: "auto" (TIDL varsa onu kullan), "tidl" (yoksa hata), "cpu"."""
+    """tercih: "auto" (TIDL varsa onu kullan; açılamazsa CPU'ya düş), "tidl" (yoksa hata), "cpu"."""
     if tercih != "cpu" and artifacts and TIDL in ort.get_available_providers():
-        return ort.InferenceSession(model_yolu, providers=[TIDL, CPU],
-                                    provider_options=[{"artifacts_folder": artifacts, "debug_level": 0}, {}])
+        try:
+            return ort.InferenceSession(model_yolu, providers=[TIDL, CPU],
+                                        provider_options=[{"artifacts_folder": artifacts, "debug_level": 0}, {}])
+        except Exception as e:  # ör. Edge AI ortamı kurulu ama kart yeniden başlatılmamış
+            if tercih == "tidl":
+                raise
+            print(f"UYARI: {model_yolu} için TIDL oturumu açılamadı, CPU kullanılıyor ({e})", file=sys.stderr)
     if tercih == "tidl":
         raise RuntimeError(f"{TIDL} kullanılamıyor (artifacts={artifacts!r}, "
                            f"mevcut sağlayıcılar={ort.get_available_providers()})")
@@ -83,7 +89,7 @@ def _softmax(z):
 
 class FdirMotoru:
     def __init__(self, model_a, model_b, artifacts_a=None, artifacts_b=None, saglayici="auto",
-                 esik=0.7, giris_say=6, kilit=True, cikis_say=3, sanal_gruplar=("acc", "gyro", "mag")):
+                 esik=0.7, giris_say=6, kilit=True, cikis_say=3, sanal_gruplar=("gyro",)):
         self.oturum_a = oturum_ac(model_a, artifacts_a, saglayici)
         self.oturum_b = oturum_ac(model_b, artifacts_b, saglayici)
         self.provider = self.oturum_a.get_providers()[0]
@@ -94,6 +100,7 @@ class FdirMotoru:
     def sifirla(self):
         """Arıza kararını temizler (canlı döngüdeki sıfırlama tuşu bunu çağırır)."""
         self.aktif = None          # sağlıksız sayılan grup: None | "acc" | "gyro" | "mag"
+        self.kilit_guven = 0.0     # karar verildiği penceredeki güven
         self._aday, self._aday_say, self._normal_say = None, 0, 0
 
     # --- modeller -------------------------------------------------------------------------
@@ -124,7 +131,7 @@ class FdirMotoru:
             else:
                 self._aday, self._aday_say = grup, (1 if grup else 0)
             if self._aday is not None and self._aday_say >= self.giris_say:
-                self.aktif, self._normal_say = self._aday, 0
+                self.aktif, self._normal_say, self.kilit_guven = self._aday, 0, guven
         elif not self.kilit:
             self._normal_say = 0 if grup == self.aktif else self._normal_say + 1
             if self._normal_say >= self.cikis_say:
@@ -154,10 +161,15 @@ class FdirMotoru:
 
 # Model B'nin güvenilir çıktısı pencerenin 111. sütunu (sonraki 16 örnek bağlam olarak kullanılır).
 SANAL_SUTUN = 111
-# Sanal sensör kullanılacak gruplar. İvme ya da manyetometre arızasında o sensör filtreden çıkarılır
-# (Madgwick 6 eksen / yalnız jiro ile sürer). Jiroskop sağlıksızken filtre ivme/mag düzeltmesine daha
-# çok güvenir (BETA_SANAL_JIRO). CanliFdir(..., sanal_gruplar=()) ile sanal hiç kullanılmaz.
-SANAL_GRUPLAR = ("gyro",)
+# Varsayılan: sanal sensör kullanılmaz; arızalı sensör yalnızca filtreden çıkarılır (Madgwick 6 eksen /
+# yalnız jiro / jiro'suz ivme+mag düzeltmesi ile sürer). Kart ve BROAD ölçümlerinde sanal jiroskop,
+# jiroskobu yalnızca çıkarmaya göre ölçülebilir bir kazanç sağlamadı; ivme ve manyetometre için sanal
+# çıktı (yerel manyetik eğim tahmin edilemediğinden) güvenilir değil. Sanal jiroskop SANAL_JIRO ile
+# (komut satırında --sanal) açılabilir. Jiroskop sağlıksızken filtre ivme/mag düzeltmesine daha çok
+# güvenir (BETA_SANAL_JIRO).
+SANAL_GRUPLAR = ()
+SANAL_JIRO = ("gyro",)
+GRUP_SINIF = {g: k for k, g in SINIF_GRUP.items()}
 BETA_SANAL_JIRO = 0.3
 
 
@@ -241,6 +253,14 @@ class CanliFdir:
         self.yon.fdir.beta = self.beta_sanal_jiro if aktif == "gyro" else self._beta
         raw, fdir = self.yon.guncelle(acc, gyro, mag, saglik=saglik, sanal=sanal, dt=dt)
         state = {k: v for k, v in self._karar.items() if k not in ("y_recon", "latency_ms_a")}
+        # fault_class/fault_conf FDIR kararını (kilit) gösterir; modelin o anki pencere sonucu ayrıca verilir.
+        state["anlik_sinif"], state["anlik_guven"] = state["fault_class"], state["fault_conf"]
+        state["kilitli"] = aktif is not None
+        if aktif is not None:
+            state["fault_class"], state["fault_conf"] = GRUP_SINIF[aktif], self.motor.kilit_guven
+        else:
+            state["fault_class"], state["fault_conf"] = 0, (state["anlik_guven"] if state["anlik_sinif"] == 0
+                                                            else 1.0 - state["anlik_guven"])
         state["sensor_health"] = saglik
         state["virtual_active"] = SANAL_ADI[aktif] if aktif in self.sanal_gruplar else None
         state["raw_rpy"], state["fdir_rpy"] = raw, fdir
@@ -258,14 +278,15 @@ def main():
     p.add_argument("--artifacts-b")
     p.add_argument("--saglayici", choices=["auto", "tidl", "cpu"], default="auto")
     p.add_argument("--konsol", action="store_true", help="tui_console ile canlıymış gibi göster")
+    p.add_argument("--roll-ofset", type=float, default=0.0, help="konsolda roll'a eklenecek sabit açı (ör. 180)")
     p.add_argument("--kilitsiz", action="store_true", help="arıza kararı kilitlenmesin (kayıttan deneme)")
     p.add_argument("--hiz", type=float, default=1.0)
     p.add_argument("--b-adim", type=int, default=1, help="kilitliyken Model B kaç örnekte bir çalışsın")
-    p.add_argument("--sanalsiz", action="store_true", help="sanal sensör kullanma; arızalı sensör yalnızca filtreden çıkar")
+    p.add_argument("--sanal", action="store_true", help="jiroskop arızasında Model B'nin sanal jiroskobunu kullan")
     a = p.parse_args()
 
     motor = FdirMotoru(a.model_a, a.model_b, a.artifacts_a, a.artifacts_b, a.saglayici, kilit=not a.kilitsiz)
-    canli = CanliFdir(motor, b_adim=a.b_adim, sanal_gruplar=() if a.sanalsiz else SANAL_GRUPLAR)
+    canli = CanliFdir(motor, b_adim=a.b_adim, sanal_gruplar=SANAL_JIRO if a.sanal else SANAL_GRUPLAR)
     t, acc, gyro, mag = csv_oku(a.csv)
     print(f"Sağlayıcı: {motor.provider}")
 
@@ -273,7 +294,7 @@ def main():
     konsol = None
     if a.konsol:
         from tui_console import Konsol
-        konsol = Konsol()
+        konsol = Konsol(roll_ofset=a.roll_ofset)
         konsol.__enter__()
     try:
         baslangic = time.perf_counter()
@@ -284,7 +305,7 @@ def main():
                 continue
             if canli._sayac % canli.adim == 0:
                 sure_a.append(s["latency_ms"])
-                sinif_say[s["fault_class"]] += 1
+                sinif_say[s["anlik_sinif"]] += 1
                 durumlar.append(s["virtual_active"])
             if konsol and i % 5 == 0:
                 konsol.guncelle(s, f"{t[i] / 1000:6.1f} s  |  {a.csv}")

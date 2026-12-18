@@ -6,15 +6,18 @@ Sözleşme D'deki state sözlüğünü ekrana basar:
         "raw_rpy": (roll, pitch, yaw),      # korumasız filtre açıları (derece)
         "fdir_rpy": (roll, pitch, yaw),     # Neural FDIR korumalı açılar (derece)
         "sensor_health": {"acc": True, "gyro": True, "mag": False},
-        "fault_class": 3,                   # 0 Normal, 1 İvme, 2 Jiroskop, 3 Manyetometre
+        "fault_class": 3,                   # FDIR kararı: 0 Normal, 1 İvme, 2 Jiroskop, 3 Manyetometre
         "fault_conf": 0.974,                # 0.0..1.0
-        "virtual_active": "MAG",            # None | "ACC" | "GYRO" | "MAG"
+        "kilitli": True,                    # isteğe bağlı: karar kilitli mi (fdir_engine.CanliFdir)
+        "anlik_sinif": 3, "anlik_guven": 0.8,   # isteğe bağlı: modelin o anki pencere sonucu
+        "virtual_active": "GYRO",           # None | "GYRO"
         "latency_ms": 2.6,                  # C7x çıkarım süresi
         "provider": "TIDLExecutionProvider",
     }
 
-Canlı döngüde kullanım:
-    konsol = Konsol()
+Canlı döngüde kullanım (roll_ofset: yalnızca gösterime eklenen sabit roll düzeltmesi, ör. sensörü
+ters monte edilmiş kartta 180):
+    konsol = Konsol(roll_ofset=0.0)
     with konsol:
         while ...:
             konsol.guncelle(state)
@@ -37,6 +40,10 @@ from rich.text import Text
 SINIF_ADLARI = {0: "NORMAL", 1: "İVME ARIZASI", 2: "JİROSKOP ARIZASI", 3: "MANYETOMETRE ARIZASI"}
 SENSOR_ADLARI = (("acc", "ACC"), ("gyro", "GYRO"), ("mag", "MAG"))
 FARK_UYARI_DERECE = 5.0  # korumasız ile korumalı açı farkı bunu aşarsa vurgulanır
+
+
+def _aci_sar(a):
+    return (a + 180.0) % 360.0 - 180.0
 
 
 def _aci_farki(a, b):
@@ -65,9 +72,21 @@ def _durum_paneli(state):
     guven = state.get("fault_conf", 0.0)
     ariza = Text(f"{SINIF_ADLARI.get(sinif, '?')}  ({guven:.0%})",
                  style="bold green" if sinif == 0 else "bold dark_orange")
+    if state.get("kilitli"):
+        ariza.append("  KİLİTLİ", style="bold reverse dark_orange")
+    anlik = None
+    if "anlik_sinif" in state:
+        anlik = Text(f"{SINIF_ADLARI.get(state['anlik_sinif'], '?')}  ({state.get('anlik_guven', 0.0):.0%})",
+                     style="dim")
 
     sanal = state.get("virtual_active")
-    sanal_metin = Text("—", style="dim") if not sanal else Text(f"SANAL {sanal} DEVREDE", style="bold cyan")
+    cikarilan = [ad for anahtar, ad in SENSOR_ADLARI if not saglik.get(anahtar, True)]
+    if sanal:
+        sanal_metin = Text(f"SANAL {sanal} DEVREDE", style="bold cyan")
+    elif cikarilan:
+        sanal_metin = Text(f"{', '.join(cikarilan)} KORUMALI FİLTREDEN ÇIKARILDI", style="bold cyan")
+    else:
+        sanal_metin = Text("—", style="dim")
 
     saglayici = state.get("provider", "?")
     gecikme = Text(f"{state.get('latency_ms', 0.0):.2f} ms  ", style="bold")
@@ -78,15 +97,19 @@ def _durum_paneli(state):
     t.add_column()
     t.add_row("SENSÖRLER", sensorler)
     t.add_row("FDIR KARARI", ariza)
-    t.add_row("SANAL SENSÖR", sanal_metin)
+    if anlik is not None:
+        t.add_row("ANLIK PENCERE", anlik)
+    t.add_row("KORUMA", sanal_metin)
     t.add_row("ÇIKARIM", gecikme)
     return Panel(t, title="ECAM — SENSÖR DURUMU", border_style="white", padding=(0, 1))
 
 
-def ciz(state, alt_bilgi=None):
+def ciz(state, alt_bilgi=None, roll_ofset=0.0):
     """state sözlüğünden ekranın tamamını üretir (rich renderable)."""
-    raw = state.get("raw_rpy", (0.0, 0.0, 0.0))
-    fdir = state.get("fdir_rpy", (0.0, 0.0, 0.0))
+    def duzelt(rpy):
+        return (_aci_sar(rpy[0] + roll_ofset), rpy[1], rpy[2])
+    raw = duzelt(state.get("raw_rpy", (0.0, 0.0, 0.0)))
+    fdir = duzelt(state.get("fdir_rpy", (0.0, 0.0, 0.0)))
     ust = Table.grid(expand=True, padding=(0, 1))
     ust.add_column(ratio=1)
     ust.add_column(ratio=1)
@@ -101,7 +124,8 @@ def ciz(state, alt_bilgi=None):
 class Konsol:
     """Canlı döngü için: with Konsol() as k: k.guncelle(state)."""
 
-    def __init__(self, yenileme_hz=20):
+    def __init__(self, yenileme_hz=20, roll_ofset=0.0):
+        self.roll_ofset = roll_ofset
         self._live = Live(ciz({}), refresh_per_second=yenileme_hz, screen=False)
 
     def __enter__(self):
@@ -112,10 +136,10 @@ class Konsol:
         return self._live.__exit__(*a)
 
     def guncelle(self, state, alt_bilgi=None):
-        self._live.update(ciz(state, alt_bilgi))
+        self._live.update(ciz(state, alt_bilgi, self.roll_ofset))
 
 
-def demo(csv_yolu, hiz=1.0, ekran_hz=20):
+def demo(csv_yolu, hiz=1.0, ekran_hz=20, roll_ofset=0.0):
     import numpy as np
 
     from orientation import DT, IkiliYonelim, csv_oku
@@ -126,7 +150,7 @@ def demo(csv_yolu, hiz=1.0, ekran_hz=20):
     m0 = float(np.linalg.norm(mag[:200].mean(axis=0)))
     adim = max(1, int(round(100 / ekran_hz)))
     baslangic = time.perf_counter()
-    with Konsol(yenileme_hz=ekran_hz) as konsol:
+    with Konsol(yenileme_hz=ekran_hz, roll_ofset=roll_ofset) as konsol:
         for i in range(len(t)):
             sapma = abs(float(np.linalg.norm(mag[i])) / m0 - 1.0)
             mag_iyi = sapma < 0.30
@@ -155,8 +179,9 @@ def main():
     p = argparse.ArgumentParser(description="Neural FDIR konsolu: CSV kaydından canlıymış gibi demo")
     p.add_argument("csv", help="Sözleşme A biçiminde kayıt")
     p.add_argument("--hiz", type=float, default=1.0, help="oynatma hızı (1.0 = gerçek zaman)")
+    p.add_argument("--roll-ofset", type=float, default=0.0, help="gösterimde roll'a eklenecek sabit açı (ör. 180)")
     a = p.parse_args()
-    demo(a.csv, a.hiz)
+    demo(a.csv, a.hiz, roll_ofset=a.roll_ofset)
 
 
 if __name__ == "__main__":

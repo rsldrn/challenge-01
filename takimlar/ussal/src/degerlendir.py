@@ -20,8 +20,10 @@ artifacts yoksa ya da kartta TIDLExecutionProvider yoksa CPU'da çalışır; han
 sonuc.json'daki ek_metrikler.c7x_kullanildi (1/0) ve ayrintilar.json gösterir.
 
 Ana metrik: makro-F1 (4 sınıf, pencere başına Model A kararı; histerezis/kilit yok).
-Model B: etiketi arıza olan ve hedef/ dosyası bulunan pencerelerde arızalı grup maskelenir
-(yalıtım doğru varsayılır) ve sanal çıktı yer gerçeğiyle karşılaştırılır (R², NRMSE).
+Model B: yalnızca sistemin sanal sensör olarak kullanabildiği jiroskop değerlendirilir. Etiketi
+jiroskop arızası olan ve hedef/ dosyası bulunan pencerelerde jiroskop maskelenir (yalıtım doğru
+varsayılır) ve sanal jiroskop yer gerçeğiyle karşılaştırılır (R², NRMSE). Sanal ivme/manyetometre
+çıktısı sistemde kullanılmadığından raporlanmaz (README).
 --cpu-kiyas ile, modeller C7x'te çalıştıysa aynıları CPU'da da çalıştırılır: hızlanma ve C7x-CPU
 karar uyumu. TIDL kullanılmadıysa bu kıyas anlamsız olduğundan yazılmaz.
 """
@@ -36,6 +38,7 @@ from fdir_engine import TIDL, FdirMotoru
 from preprocessing import CSV_HEADER, WINDOW, preprocess
 
 GRUPLAR = {1: ("acc", slice(0, 3)), 2: ("gyro", slice(3, 6)), 3: ("mag", slice(6, 9))}
+DEGERLENDIRILEN_SANAL = (2,)   # Model B yalnızca jiroskop arızalı pencerelerde çalıştırılır
 ISINMA = 5  # ölçüme katılmayan ilk çağrılar
 
 
@@ -107,7 +110,7 @@ def calistir(motor, pencereler, etiketler, hedefler):
         sure_a.append(ms)
     b_gercek, b_tahmin, sure_b, ciktilar = {}, {}, [], []
     for p, y, h in zip(pencereler, etiketler, hedefler):
-        if y == 0 or h is None:
+        if y not in DEGERLENDIRILEN_SANAL or h is None:
             continue
         ad, dilim = GRUPLAR[y]
         saglik = {g: g != ad for g in ("acc", "gyro", "mag")}
