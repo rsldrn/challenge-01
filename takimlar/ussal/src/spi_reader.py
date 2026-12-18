@@ -281,14 +281,23 @@ class Icm20948Source(SensorSource):
             raise
 
     def _kimlik_kontrol(self):
-        # Doğru aygıt olduğu anlaşılmadan hiçbir register'a yazılmaz.
+        # Doğru aygıt olduğu anlaşılmadan hiçbir register'a yazılmaz. Tek istisna: REG_BANK_SEL geçerli
+        # bir ICM-20948 bank değeri (1, 2, 3) gösteriyorsa bank 0 seçilip kimlik bir kez daha okunur.
+        # Okuma yarıda kesilirse (ör. süreç öldürülürse) sensör bank 3'te kalır ve sonraki açılış
+        # WHO_AM_I yerine başka bir register'ı okur; kartta bu durum görüldü.
         kimlik = self._oku_reg(WHO_AM_I)
+        if kimlik != WHO_AM_I_DEGERI:
+            bank = self._spi.aktar([0x80 | REG_BANK_SEL, 0])[1]
+            if bank in (0x10, 0x20, 0x30):
+                self._spi.aktar([REG_BANK_SEL, 0x00])
+                self._bank = 0
+                kimlik = self._oku_reg(WHO_AM_I)
         if kimlik != WHO_AM_I_DEGERI:
             bank = self._spi.aktar([0x80 | REG_BANK_SEL, 0])[1]
             raise OSError(
                 f"{self.aygit}: WHO_AM_I 0x{kimlik:02X} okundu, beklenen 0x{WHO_AM_I_DEGERI:02X} (ICM-20948). "
                 f"REG_BANK_SEL = 0x{bank:02X}. 0x00 ya da 0xFF genellikle yanlış aygıt yolu veya yanıt vermeyen "
-                "hat demektir; REG_BANK_SEL 0x10/0x20/0x30 ise sensör başka bankta kalmış olabilir.")
+                "hat demektir.")
         self._kimlik_tamam = True
 
     def _sifirla(self):
