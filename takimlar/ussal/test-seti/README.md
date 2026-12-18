@@ -22,7 +22,7 @@ Jüri Heyeti'nin modeli test etmesi için gereken test verisini bu klasöre koyu
   değil). Temiz hâli bilinmediği için `hedef/` yok.
 - Yeniden üretme: `python training/test_seti_uret.py <broad_csv_klasoru> <cikti>`
 
-- `ek_gercek_kart/`: kendi kartımızdaki (ICM-20948) kayıtlardan 40 pencere, sınıf başına 10. Normal
+- `ek_gercek_kart/`: kendi kartımızdaki (kart1, ICM-20948) kayıtlardan 40 pencere, sınıf başına 10. Normal
   pencereler `duragan_10dk` kaydından, arızalı pencereler kartta yazılımla arıza enjekte edilen kayıtlardan
   (`e2_*`, `enj_*`; `olaylar.csv` arıza aralığını verir). Etiket kuralı yukarıdakiyle aynı (K-08 + fark
   edilebilirlik); fark edilemeyen türler (ör. durağan kartta donma) alınmadı. Kaynak kayıt ve başlangıç
@@ -31,15 +31,15 @@ Jüri Heyeti'nin modeli test etmesi için gereken test verisini bu klasöre koyu
   tekrar eden örnekler) seçilirken incelendi. Yalnızca kart verisinin biçimini ve etiket kuralını göstermek
   için tutuluyor; başarım iddiası için `ek_gercek_kart_bagimsiz/` kullanılır.
   Yeniden üretme: `python training/kart_degerlendir.py altkume <kayit_klasoru> <cikti>`
-- `ek_gercek_kart_bagimsiz/`: model ayarlanırken hiç bakılmamış o1-15 kartının 18 Aralık kayıtlarından
-  40 pencere, sınıf başına 10. Normal: üç temiz kayıt (`o15_60s`, `o15_duragan`, `o15_duragan_5dk`).
+- `ek_gercek_kart_bagimsiz/`: model ayarlanırken hiç bakılmamış ikinci kartın (kart2) 18 Aralık kayıtlarından
+  40 pencere, sınıf başına 10. Normal: üç temiz kayıt (`kart2_60s`, `kart2_duragan`, `kart2_duragan_5dk`).
   Arızalı: kartta yazılımla enjekte edilen kayıtlar (arıza 5–12 sn). Fark edilemeyen türler (ivme/jiro
   donma, jiro sıfır, mag donma) kurala göre dışarıda kaldı. Kalan türler: ivme kayma/gürültü/sıfır,
   jiro kayma/gürültü, mag kayma/bozulma/gürültü/sıfır. `aciklama.csv` kartı, kaynak kaydı, başlangıç
-  örneğini ve arıza türünü; `kaynaklar.csv` her kaynak kaydın SHA-256'sını verir. Seçilen pencerelerin
+  örneğini ve arıza türünü; `kaynaklar.csv` her kaynak kaydın SHA-256'sını verir (kayıt adlarındaki kart öneki `kart2_` olarak yazıldı; SHA-256 dosya içeriğinden). Seçilen pencerelerin
   hiçbiri `ek_gercek_kart/` ile aynı değil (üretici bunu denetler). Temiz hâli bilinmediği için `hedef/` yok.
-  Yeniden üretme: `python training/kart_bagimsiz_uret.py <kayit_klasoru> <cikti> --kart o1-15
-  --olaylar <kayit_klasoru>/o15_olaylar.csv --eski-pencereler test-seti/ek_gercek_kart/ornekler`
+  Yeniden üretme: `python training/kart_bagimsiz_uret.py <kayit_klasoru> <cikti> --kart kart2
+  --olaylar <kayit_klasoru>/<olay_dosyasi>.csv --eski-pencereler test-seti/ek_gercek_kart/ornekler`
 
 ## Sonuçlar (model_v3, #11)
 
@@ -58,13 +58,13 @@ Bu sette (400 pencere) model_v3, C7x INT8 (TIDL benzetimi; onnxruntime, `to_mode
 
 | | model_v3 | model_v4 |
 |---|---|---|
-| `ek_gercek_kart_bagimsiz/` (o1-15, 40 pencere) makro-F1 | 0,742 | 0,758 |
-| o1-15 temiz kayıtlar, tüm pencereler (adım 16, 2315 pencere): Normal | %73–81 | %99 |
-| o1-15 jiro kayması / ivme kayması yakalama | %0 / %0 | %0 / %0 |
-| o1-15 mag kayması yakalama | %95 | %29 |
-| `ek_gercek_kart/` (o1-02, bağımsız değil) makro-F1 | 0,777 | 0,777 |
+| `ek_gercek_kart_bagimsiz/` (kart2, 40 pencere) makro-F1 | 0,742 | 0,758 |
+| kart2 temiz kayıtlar, tüm pencereler (adım 16, 2315 pencere): Normal | %73–81 | %99 |
+| kart2 jiro kayması / ivme kayması yakalama | %0 / %0 | %0 / %0 |
+| kart2 mag kayması yakalama | %95 | %29 |
+| `ek_gercek_kart/` (kart1, bağımsız değil) makro-F1 | 0,777 | 0,777 |
 
-o1-15'te manyetometre gürültüsü o1-02'nin yaklaşık iki katı; v3 temiz veride yanlış mag alarmı veriyor,
+Kart2'de manyetometre gürültüsü kart1'in yaklaşık iki katı; v3 temiz veride yanlış mag alarmı veriyor,
 v4 bunu gideriyor ama mag kaymasını kaçırmaya başlıyor. İvme ve jiro kayması iki sürümde de bu kartta
 yakalanmıyor (bilinen sınır). Gürültü, sıfıra düşme ve manyetik bozulma arızaları iki sürümde de
 %98–100 yakalanıyor.
