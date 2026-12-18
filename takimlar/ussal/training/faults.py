@@ -23,6 +23,13 @@ FAULT_AMPLITUDES = {
 }
 # magdist: ek alan genliği ||m0|| katı; "rise" yükselme hızı (rampa çarpanı, 1 = pencere sonunda tepe)
 MAGDIST_AMPLITUDE = {"amp": (0.3, 3.0), "rise": (1.0, 3.0)}
+# --aug-kart: temiz (arıza öncesi) manyetometre gürültüsü, eksen başına std, ||m0|| katı (uniform alt, üst).
+# v3: (0.003, 0.03). v4: o1-15 kartında 0.042 ölçüldü (o1-02: 0.020) -> üst sınır 0.055.
+# En küçük mag "noise" arızası 0.1 olduğu için aralık bunun altında kalmalı.
+MAG_NOISE_KART = (0.003, 0.055)
+# Gürültü zamanca ilişkili de olabilir (o1-15): beyaz gürültü 0.042'de v3'ü şaşırtmıyor, ama aynı std'li
+# alçak geçiren (k örneklik hareketli ortalama) gürültü yanlış mag alarmı üretiyor. k=1 beyaz gürültü.
+MAG_NOISE_KERNELS = (1, 1, 2, 4, 8, 16)
 
 GROUP_OF_CLASS = {1: "acc", 2: "gyro", 3: "mag"}
 FAULT_TYPES = {"acc": ["freeze", "zero", "drift", "noise"],
@@ -105,13 +112,17 @@ def make_batch_a(clean, rng):
 
 def add_sensor_noise(win, rng, kart=False):
     """Küçük sensör gürültüsü/önyargısı — gerçek karttaki ICM-20948'e karşı sağlamlık.
-    kart=True: gerçek kart ölçümlerine göre manyetometre gürültüsü (eksen başına ~0.02 x ||m0||'a kadar)
+    kart=True: gerçek kart ölçümlerine göre manyetometre gürültüsü (eksen başına MAG_NOISE_KART x ||m0||)
     ve okuma hızı farkından doğan tekrar eden örnekler (%0-25) de eklenir."""
     w = win.copy()
     w[0:3] += S * (rng.normal(0, 0.03, (3, 1)) + rng.normal(0, 0.02, w[0:3].shape))
     w[3:6] += rng.normal(0, 0.01, (3, 1)) + rng.normal(0, 0.005, w[3:6].shape)
     if kart:
-        w[6:9] += rng.normal(0, rng.uniform(0.003, 0.03), w[6:9].shape)
+        sd, k = rng.uniform(*MAG_NOISE_KART), int(rng.choice(MAG_NOISE_KERNELS))
+        n = rng.normal(0, 1, (3, w.shape[1] + k - 1))
+        if k > 1:   # std korunur: k bağımsız örneğin toplamı / sqrt(k)
+            n = np.stack([np.convolve(r, np.ones(k), "valid") for r in n]) / np.sqrt(k)
+        w[6:9] += sd * n
         p = rng.uniform(0.0, 0.25)
         idx = np.arange(w.shape[1]); rep = rng.random(w.shape[1]) < p; rep[0] = False
         for t in np.flatnonzero(rep):

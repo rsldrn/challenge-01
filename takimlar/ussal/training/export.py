@@ -7,21 +7,25 @@ Kullanım: python export.py <veri_klasoru> <model_a.pt> <model_b.pt> <cikti_klas
 - Opset 11, sabit şekil, BN Conv'a katlanır (eval + constant folding).
 - PyTorch ile ONNX çıktısının aynı olduğu (max fark) ayrıca kontrol edilir: verify_onnx.py.
 - calib: 80 pencere = 4 sınıf x 20; normal sınıfın yarısı hızlı dönüş pencerelerinden.
+  --calib-kart <klasör>: gerçek kart pencereleri de eklenir (test-seti biçimi: etiketler.csv + ornekler/*.csv).
+  INT8 aralıkları böylece kartın gerçek gürültü/eğim dağılımını da görür.
 """
 import sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-import argparse, os
+import argparse, csv, os
 import numpy as np
 import torch
 from models import ModelA, ModelB
 from dataset import load_trials, fixed_windows
 from faults import inject, FAULT_TYPES, GROUP_OF_CLASS
-from preprocessing import mask_window, net_input, NET_IN_SCALE_10, NET_IN_SCALE_13
+from preprocessing import mask_window, net_input, NET_IN_SCALE_10, NET_IN_SCALE_13, load_csv, preprocess
 from common import IN_SCALE_10, IN_SCALE_13, fold_scales, export_onnx
 
 ap = argparse.ArgumentParser()
 ap.add_argument("data"); ap.add_argument("pt_a"); ap.add_argument("pt_b"); ap.add_argument("out")
 ap.add_argument("--width-a", type=int, default=32); ap.add_argument("--width-b", type=int, default=32)
+ap.add_argument("--calib-kart", action="append", default=[],
+                help="gerçek kart pencereleri klasörü (etiketler.csv + ornekler/); birden çok verilebilir")
 a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
 
 ma = ModelA(width=a.width_a); ma.load_state_dict(torch.load(a.pt_a)); ma.eval()
@@ -52,6 +56,14 @@ for c in (1, 2, 3):
         xa.append(xf); ya.append(c)
         # Model B kalibrasyonu: arızalı grup maskeli (canlı sistemde olduğu gibi)
         xb.append(mask_window(xf, {gg: gg != g for gg in ("acc", "gyro", "mag")}))
+for d in a.calib_kart:
+    for r in csv.DictReader(open(os.path.join(d, "etiketler.csv"))):
+        t, acc, gyr, mag = load_csv(os.path.join(d, "ornekler", r["dosya_adi"]))
+        w = preprocess(acc, gyr, mag, float(r["m0_norm"])).T.astype(np.float32); c = int(r["sinif"])
+        xa.append(w); ya.append(c)
+        g = GROUP_OF_CLASS.get(c)
+        xb.append(mask_window(w, {gg: gg != g for gg in ("acc", "gyro", "mag")}))
+    print("kart kalibrasyon pencereleri:", d, "toplam", len(xa))
 xa = np.stack(xa)[:, :, None, :].astype(np.float32); xb = np.stack(xb)[:, :, None, :].astype(np.float32)
 # calib dosyaları ONNX'e verilecek biçimde (normalize); referans için fiziksel kopyalar tutulur
 xa_phys, xb_phys = xa, xb

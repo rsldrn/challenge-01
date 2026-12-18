@@ -97,7 +97,13 @@ def main():
                             rots=load_trial_rotations(a.data, "train") if a.aug_kart else None,
                             dip_range=(-90.0, 90.0) if a.aug_kart else None)
     Wval, _ = fixed_windows(load_trials(a.data, "val"))
-    Xv, Yv, _, _ = fixed_fault_set(Wval, seed=123, reps=2)
+    if a.aug_kart:
+        # doğrulama da aynı kart gürültüsünü görsün; yoksa en iyi epoch seçimi artırmayı ödüllendirmez
+        rv = np.random.default_rng(321)
+        Wval_sec = np.stack([add_sensor_noise(w, rv, kart=True) for w in Wval])
+    else:
+        Wval_sec = Wval
+    Xv, Yv, _, _ = fixed_fault_set(Wval_sec, seed=123, reps=2)
     model = ModelA(width=a.width)
     if a.init:
         model.load_state_dict(torch.load(a.init)); print("başlangıç ağırlıkları:", a.init)
