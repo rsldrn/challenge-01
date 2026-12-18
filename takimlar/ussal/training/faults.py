@@ -103,11 +103,21 @@ def make_batch_a(clean, rng):
     return x, y
 
 
-def add_sensor_noise(win, rng):
-    """Küçük sensör gürültüsü/önyargısı — gerçek karttaki ICM-20948'e karşı sağlamlık."""
+def add_sensor_noise(win, rng, kart=False):
+    """Küçük sensör gürültüsü/önyargısı — gerçek karttaki ICM-20948'e karşı sağlamlık.
+    kart=True: gerçek kart ölçümlerine göre manyetometre gürültüsü (eksen başına ~0.02 x ||m0||'a kadar)
+    ve okuma hızı farkından doğan tekrar eden örnekler (%0-25) de eklenir."""
     w = win.copy()
     w[0:3] += S * (rng.normal(0, 0.03, (3, 1)) + rng.normal(0, 0.02, w[0:3].shape))
     w[3:6] += rng.normal(0, 0.01, (3, 1)) + rng.normal(0, 0.005, w[3:6].shape)
-    w[6:9] += rng.normal(0, 0.005, w[6:9].shape)
+    if kart:
+        w[6:9] += rng.normal(0, rng.uniform(0.003, 0.03), w[6:9].shape)
+        p = rng.uniform(0.0, 0.25)
+        idx = np.arange(w.shape[1]); rep = rng.random(w.shape[1]) < p; rep[0] = False
+        for t in np.flatnonzero(rep):
+            idx[t] = idx[t - 1]
+        w[6:9] = w[6:9][:, idx]
+    else:
+        w[6:9] += rng.normal(0, 0.005, w[6:9].shape)
     _recompute_dev(w)
     return w.astype(np.float32)

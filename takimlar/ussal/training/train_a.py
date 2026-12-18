@@ -10,10 +10,12 @@ import numpy as np
 import torch
 from sklearn.metrics import f1_score, confusion_matrix
 from models import ModelA
-from dataset import load_trials, WindowSampler, fixed_windows
+from dataset import load_trials, WindowSampler, fixed_windows, load_trial_rotations
 from faults import make_batch_a, add_sensor_noise, inject, effective_label, FAULT_TYPES, GROUP_OF_CLASS
 from common import IN_SCALE_10
 from baselines import Chi2Detector
+from dataset import is_broad, trial_files
+from real_eval import evaluate_real
 
 CLASSES = ["Normal", "Ivme", "Jiroskop", "Manyetometre"]
 
@@ -83,23 +85,31 @@ def main():
     ap.add_argument("--epochs", type=int, default=40); ap.add_argument("--width", type=int, default=32)
     ap.add_argument("--steps", type=int, default=200); ap.add_argument("--bs", type=int, default=128)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--init", default=None, help="ince ayar için başlangıç ağırlıkları (ör. BROAD model_a.pt)")
+    ap.add_argument("--lr", type=float, default=3e-3)
+    ap.add_argument("--aug-kart", action="store_true",
+                    help="gerçek kart artırmaları: rastgele manyetik eğim açısı, gerçekçi mag gürültüsü ve tekrar eden örnekler")
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
     torch.manual_seed(a.seed); torch.set_num_threads(int(os.environ.get("NT", os.cpu_count())))
     rng = np.random.default_rng(a.seed)
 
-    sampler = WindowSampler(load_trials(a.data, "train"), seed=a.seed)
+    sampler = WindowSampler(load_trials(a.data, "train"), seed=a.seed,
+                            rots=load_trial_rotations(a.data, "train") if a.aug_kart else None,
+                            dip_range=(-90.0, 90.0) if a.aug_kart else None)
     Wval, _ = fixed_windows(load_trials(a.data, "val"))
     Xv, Yv, _, _ = fixed_fault_set(Wval, seed=123, reps=2)
     model = ModelA(width=a.width)
-    opt = torch.optim.AdamW(model.parameters(), lr=3e-3, weight_decay=1e-4)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=3e-3, total_steps=a.epochs * a.steps)
+    if a.init:
+        model.load_state_dict(torch.load(a.init)); print("başlangıç ağırlıkları:", a.init)
+    opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-4)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=a.lr, total_steps=a.epochs * a.steps)
     si = torch.as_tensor(IN_SCALE_10)[None, :, None, None]
     lossf = torch.nn.CrossEntropyLoss(label_smoothing=0.05)
     best, hist = -1, []
     for ep in range(a.epochs):
         model.train(); t0 = time.time(); tl = 0
         for _ in range(a.steps):
-            clean = np.stack([add_sensor_noise(w, rng) for w in sampler.sample(a.bs)])
+            clean = np.stack([add_sensor_noise(w, rng, kart=a.aug_kart) for w in sampler.sample(a.bs)])
             x, y = make_batch_a(clean, rng)
             out = model(torch.as_tensor(x)[:, :, None, :] * si)
             loss = lossf(out, torch.as_tensor(y))
@@ -128,9 +138,15 @@ def main():
            "test": metrics(Yt, pt), "test_recall_per_fault_type": per_type,
            "test_baseline_chi2": metrics(Yt, pb),
            "detection_vs_fault_duration": delay_curve(model, Wtest),
-           "real_magnet_trials": real_magnet_eval(model, a.data), "history": hist}
-    json.dump(rep, open(os.path.join(a.out, "model_a_report.json"), "w"), indent=1)
-    print(json.dumps({k: v for k, v in rep.items() if k != "history"}, indent=1))
+           "history": hist}
+    if is_broad(a.data):
+        rep["real_magnet_trials"] = real_magnet_eval(model, a.data)
+    else:
+        rep["gercek_ariza_kayitlari"] = evaluate_real(
+            a.data, trial_files(a.data, "real"), lambda W: logits(model, W).argmax(1), metrics,
+            baseline=lambda W: det.predict(W))
+    json.dump(rep, open(os.path.join(a.out, "model_a_report.json"), "w"), indent=1, ensure_ascii=False)
+    print(json.dumps({k: v for k, v in rep.items() if k != "history"}, indent=1, ensure_ascii=False))
 
 
 if __name__ == "__main__":

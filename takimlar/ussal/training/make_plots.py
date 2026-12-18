@@ -28,6 +28,8 @@ L = ls_virtual_gyro_batch(W)
 energy = np.abs(W[:, 3:6]).mean((1, 2))
 # orta düzeyde hareketli, art arda 3 pencere (3.84 sn) seç
 cand = [i for i in range(len(W) - 2) if names[i] == names[i + 2] and np.all((energy[i:i + 3] > 0.6) & (energy[i:i + 3] < 2.5))]
+if not cand:   # yavaş hareketli veri: en hareketli ardışık 3 pencere
+    cand = [max((i for i in range(len(W) - 2) if names[i] == names[i + 2]), key=lambda i: energy[i:i + 3].sum())]
 i0 = cand[len(cand) // 2]
 t = np.arange(384) / 100
 fig, ax = plt.subplots(3, 1, figsize=(8, 5.5), sharex=True)
@@ -45,16 +47,18 @@ fig.tight_layout(); fig.savefig(os.path.join(out, "sanal_jiro_ornek.png"), dpi=1
 
 # 2) mag norm sapması ayrışması
 Wc, _ = fixed_windows(load_trials(data, "test"), stride=64)
-Wm, nm = fixed_windows(load_trials(data, "real_mag"), stride=64)
-mag_trials = np.array([any(f"_{n}_" in s for n in ("28", "29", "30", "31", "32", "33", "34", "35", "36")) for s in nm])
+real = load_trials(data, "real_mag")
+Wm, nm = fixed_windows(real, stride=64) if real else (np.zeros((0, 10, 128), np.float32), np.array([], str))
+# gerçek mıknatıs kayıtları: ekip verisinde real_mag_*, BROAD'da 28-36 numaralı kayıtlar
+mag_trials = np.array([("real_mag" in s) or any(f"broad_{n}_" in s for n in range(28, 37)) for s in nm], bool)
 dc = np.abs(Wc[:, 9]).max(1); dm = np.abs(Wm[mag_trials, 9]).max(1)
 bins = np.logspace(-1.7, 0.2, 50)
 fig, ax = plt.subplots(figsize=(7, 3.4))
 ax.hist(dc, bins, color=BLUE, alpha=0.75, label=f"Temiz test kayıtları (n={len(dc)})")
-ax.hist(dm, bins, color=ORANGE, alpha=0.75, label=f"Gerçek mıknatıslı kayıtlar 28–36 (n={len(dm)})")
+if len(dm): ax.hist(dm, bins, color=ORANGE, alpha=0.75, label=f"Gerçek mıknatıslı kayıtlar (n={len(dm)})")
 ax.set_xscale("log"); ax.set_xlabel("pencere içi max |‖m‖/‖m₀‖ − 1|  (kanal 9)"); ax.set_ylabel("pencere sayısı")
 ax.axvline(0.15, color=INK2, ls="--", lw=1); ax.text(0.16, ax.get_ylim()[1] * 0.9, "0.15", color=INK2)
 ax.legend(frameon=False); ax.set_title("Manyetik şiddet sapması: temiz vs mıknatıs", color=INK)
 fig.tight_layout(); fig.savefig(os.path.join(out, "mag_sapma_ayrisma.png"), dpi=150); plt.close(fig)
-print("temiz: p95=%.3f p99=%.3f | mıknatıs: medyan=%.3f, >0.15 oranı=%.2f" % (
-    np.percentile(dc, 95), np.percentile(dc, 99), np.median(dm), (dm > 0.15).mean()))
+print("temiz: p95=%.3f p99=%.3f | mıknatıs: %s" % (np.percentile(dc, 95), np.percentile(dc, 99),
+      "medyan=%.3f, >0.15 oranı=%.2f" % (np.median(dm), (dm > 0.15).mean()) if len(dm) else "kayıt yok"))
