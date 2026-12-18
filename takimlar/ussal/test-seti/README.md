@@ -32,10 +32,10 @@ Jüri Heyeti'nin modeli test etmesi için gereken test verisini bu klasöre koyu
   için tutuluyor; başarım iddiası için `ek_gercek_kart_bagimsiz/` kullanılır.
   Yeniden üretme: `python training/kart_degerlendir.py altkume <kayit_klasoru> <cikti>`
 - `ek_gercek_kart_bagimsiz/` (hazırlanıyor): model ayarlanırken hiç bakılmamış yeni kart kayıtlarından
-  (o1-06 kartı) aynı kurallarla seçilen pencereler. `aciklama.csv` kartı, kaynak kaydı, başlangıç örneğini
+  (o1-15 kartı, 18 Aralık oturumu: 5 dk temiz + 13 enjeksiyonlu kayıt) aynı kurallarla seçilen pencereler. `aciklama.csv` kartı, kaynak kaydı, başlangıç örneğini
   ve arıza türünü; `kaynaklar.csv` her kaynak kaydın SHA-256'sını verir. Üretici, eski kayıtlarla aynı dosya
   ya da eski alt kümede bulunan bir pencere görürse durur.
-  Yeniden üretme: `python training/kart_bagimsiz_uret.py <kayit_klasoru> <cikti> --kart o1-06
+  Yeniden üretme: `python training/kart_bagimsiz_uret.py <kayit_klasoru> <cikti> --kart o1-15
   --haric <eski_kayit_klasoru> --eski-pencereler test-seti/ek_gercek_kart/ornekler`
 
 ## Sonuçlar (model_v3, #11)

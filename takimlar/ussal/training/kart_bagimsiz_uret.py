@@ -5,7 +5,7 @@ ek_gercek_kart/ (40 pencere) model_v3'ün artırma parametreleri seçilirken inc
 yeni bir kayıt oturumuna uygular ve eski kayıtlardan hiçbir şeyin karışmadığını denetler.
 
 Kullanım:
-  python training/kart_bagimsiz_uret.py <kayit_klasoru> <cikti_klasoru> --kart o1-06 \
+  python training/kart_bagimsiz_uret.py <kayit_klasoru> <cikti_klasoru> --kart o1-15 \
       [--haric <eski_kayit_klasoru_veya_sha256_listesi> ...] [--eski-pencereler test-seti/ek_gercek_kart/ornekler] \
       [--adet 10] [--seed 2026] [--eksen yz] [--model <model_a.onnx>]
 
@@ -67,7 +67,7 @@ def old_windows(folder):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("kayit"); ap.add_argument("out")
-    ap.add_argument("--kart", required=True, help="kaydın alındığı kart (ör. o1-06); aciklama.csv'ye yazılır")
+    ap.add_argument("--kart", required=True, help="kaydın alındığı kart (ör. o1-15); aciklama.csv'ye yazılır")
     ap.add_argument("--haric", nargs="*", default=[], help="kullanılmaması gereken eski kayıtlar")
     ap.add_argument("--eski-pencereler", default=None, help="eski alt kümenin ornekler/ klasörü")
     ap.add_argument("--adet", type=int, default=10, help="sınıf başına pencere")
