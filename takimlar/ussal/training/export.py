@@ -6,7 +6,7 @@ Kullanım: python export.py <veri_klasoru> <model_a.pt> <model_b.pt> <cikti_klas
   Böylece INT8'de tüm giriş kanalları benzer aralıkta nicemlenir.
 - Opset 11, sabit şekil, BN Conv'a katlanır (eval + constant folding).
 - PyTorch ile ONNX çıktısının aynı olduğu (max fark) ayrıca kontrol edilir: verify_onnx.py.
-- calib: 80 pencere = 4 sınıf x 20; normal sınıfın yarısı hızlı dönüş kayıtlarından.
+- calib: 80 pencere = 4 sınıf x 20; normal sınıfın yarısı hızlı dönüş pencerelerinden.
 """
 import sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
@@ -36,9 +36,10 @@ export_onnx(fb, os.path.join(a.out, "model_b.onnx"), "x_masked", "y_recon", 13)
 # --- dengeli kalibrasyon seti (eğitim kayıtlarından; test kayıtları kullanılmaz) ---
 rng = np.random.default_rng(2026)
 W, names = fixed_windows(load_trials(a.data, "train"), stride=64)
-fast = np.array(["fast" in n for n in names])
 gyro_mag = np.linalg.norm(W[:, 3:6], axis=1).max(1)
 moving = gyro_mag > 0.5
+# "hızlı dönüş": hareketli pencerelerin en hızlı %25'i (dosya adından bağımsız; ekip verisinde de çalışır)
+fast = moving & (gyro_mag >= np.percentile(gyro_mag[moving], 75))
 pick = lambda pool, k: W[rng.choice(np.flatnonzero(pool), k, replace=False)]
 normal = np.concatenate([pick(fast & moving, 10), pick(~fast & moving, 7), pick(gyro_mag < 0.2, 3)])
 xa, xb, ya = [], [], []

@@ -10,7 +10,7 @@ import argparse, json, os, time
 import numpy as np
 import torch
 from models import ModelB
-from dataset import load_trials, WindowSampler, fixed_windows
+from dataset import load_trials, WindowSampler, fixed_windows, load_trial_rotations
 from faults import add_sensor_noise
 from preprocessing import mask_window
 from common import IN_SCALE_13, OUT_SCALE_9, GROUP_CH9, r2_nrmse
@@ -60,22 +60,30 @@ def main():
     ap.add_argument("--epochs", type=int, default=40); ap.add_argument("--width", type=int, default=32)
     ap.add_argument("--steps", type=int, default=150); ap.add_argument("--bs", type=int, default=128)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--init", default=None, help="ince ayar için başlangıç ağırlıkları (ör. BROAD model_b.pt)")
+    ap.add_argument("--lr", type=float, default=3e-3)
+    ap.add_argument("--aug-kart", action="store_true",
+                    help="gerçek kart artırmaları: rastgele manyetik eğim açısı, gerçekçi mag gürültüsü ve tekrar eden örnekler")
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
     torch.manual_seed(a.seed); torch.set_num_threads(int(os.environ.get("NT", os.cpu_count())))
     rng = np.random.default_rng(a.seed)
 
-    sampler = WindowSampler(load_trials(a.data, "train"), seed=a.seed)
+    sampler = WindowSampler(load_trials(a.data, "train"), seed=a.seed,
+                            rots=load_trial_rotations(a.data, "train") if a.aug_kart else None,
+                            dip_range=(-90.0, 90.0) if a.aug_kart else None)
     Wval, _ = fixed_windows(load_trials(a.data, "val"))
     model = ModelB(width=a.width)
-    opt = torch.optim.AdamW(model.parameters(), lr=3e-3, weight_decay=1e-4)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=3e-3, total_steps=a.epochs * a.steps)
+    if a.init:
+        model.load_state_dict(torch.load(a.init)); print("başlangıç ağırlıkları:", a.init)
+    opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-4)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=a.lr, total_steps=a.epochs * a.steps)
     si = torch.as_tensor(IN_SCALE_13)[None, :, None, None]
     so_inv = torch.as_tensor(1 / OUT_SCALE_9)[None, :, None, None]
     best, hist = -1e9, []
     for ep in range(a.epochs):
         model.train(); t0 = time.time(); tl = 0
         for _ in range(a.steps):
-            clean = np.stack([add_sensor_noise(w, rng) for w in sampler.sample(a.bs)])
+            clean = np.stack([add_sensor_noise(w, rng, kart=a.aug_kart) for w in sampler.sample(a.bs)])
             modes = rng.choice(MASK_MODES, size=a.bs, p=MASK_P)
             x, y = build_batch(clean, modes)
             x = torch.as_tensor(x) * si; y = torch.as_tensor(y) * so_inv

@@ -11,6 +11,6 @@ m = ModelB(width=int(sys.argv[3])); m.load_state_dict(torch.load(sys.argv[2]))
 W, _ = fixed_windows(load_trials(sys.argv[1], "test"))
 P = predict(m, build_batch(W, ["gyro"] * len(W))[0])
 res = {}
-for a, b in ((0, 16), (16, 112), (112, 128), (120, 128), (127, 128)):
+for a, b in ((0, 16), (16, 112), (111, 112), (112, 128), (127, 128)):   # 111 = K-07 okuma noktası
     res[f"{a}-{b}"] = round(r2_nrmse(W[:, 3:6, a:b], P[:, 3:6, a:b])["r2"], 3)
 print(json.dumps(res))
