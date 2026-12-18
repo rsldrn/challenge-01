@@ -22,23 +22,30 @@ Jüri Heyeti'nin modeli test etmesi için gereken test verisini bu klasöre koyu
   değil). Temiz hâli bilinmediği için `hedef/` yok.
 - Yeniden üretme: `python training/test_seti_uret.py <broad_csv_klasoru> <cikti>`
 
-- `ek_gercek_kart/`: kendi kartımızdaki (kart1, ICM-20948) kayıtlardan 40 pencere, sınıf başına 10. Normal
+- Kart kayıtları üç uzaktan erişim kartından geliyor (T3 altyapısı, Minimal imaj, ICM-20948):
+  - **Kart A:** ilk oturum kartı. `ek_gercek_kart/` buradan.
+  - **Kart B:** asıl kart (Edge AI kurulumu, canlı döngü, ikinci kayıt seti). `ek_gercek_kart_bagimsiz/` buradan.
+  - **Kart C:** yalnızca C7x ölçüm tezgâhı (kayıt oynatma). IMU yanıt vermiyor; bu karttan sensör verisi yok.
+- `ek_gercek_kart/` (Kart A, **hiçbir model için bağımsız değil**): 40 pencere, sınıf başına 10. Normal
   pencereler `duragan_10dk` kaydından, arızalı pencereler kartta yazılımla arıza enjekte edilen kayıtlardan
   (`e2_*`, `enj_*`; `olaylar.csv` arıza aralığını verir). Etiket kuralı yukarıdakiyle aynı (K-08 + fark
   edilebilirlik); fark edilemeyen türler (ör. durağan kartta donma) alınmadı. Kaynak kayıt ve başlangıç
   örneği `aciklama.csv`'de. Temiz hâli bilinmediği için `hedef/` yok.
-  **Bağımsız değildir:** bu kayıtlar model_v3'ün kart artırma parametreleri (manyetik eğim, mag gürültüsü,
-  tekrar eden örnekler) seçilirken incelendi. Yalnızca kart verisinin biçimini ve etiket kuralını göstermek
-  için tutuluyor; başarım iddiası için `ek_gercek_kart_bagimsiz/` kullanılır.
+  Bu kayıtlar model_v3'ün kart artırma parametreleri (manyetik eğim, mag gürültüsü, tekrar eden örnekler)
+  seçilirken incelendi; v4 de v3'ten ince ayarla geldiği için bağımsız sayılmaz. Yalnızca kart verisinin
+  biçimini ve etiket kuralını göstermek için tutuluyor.
   Yeniden üretme: `python training/kart_degerlendir.py altkume <kayit_klasoru> <cikti>`
-- `ek_gercek_kart_bagimsiz/`: model ayarlanırken hiç bakılmamış ikinci kartın (kart2) 18 Aralık kayıtlarından
-  40 pencere, sınıf başına 10. Normal: üç temiz kayıt (`kart2_60s`, `kart2_duragan`, `kart2_duragan_5dk`).
-  Arızalı: kartta yazılımla enjekte edilen kayıtlar (arıza 5–12 sn). Fark edilemeyen türler (ivme/jiro
-  donma, jiro sıfır, mag donma) kurala göre dışarıda kaldı. Kalan türler: ivme kayma/gürültü/sıfır,
-  jiro kayma/gürültü, mag kayma/bozulma/gürültü/sıfır. `aciklama.csv` kartı, kaynak kaydı, başlangıç
-  örneğini ve arıza türünü; `kaynaklar.csv` her kaynak kaydın SHA-256'sını verir (kayıt adlarındaki kart öneki `kart2_` olarak yazıldı; SHA-256 dosya içeriğinden). Seçilen pencerelerin
-  hiçbiri `ek_gercek_kart/` ile aynı değil (üretici bunu denetler). Temiz hâli bilinmediği için `hedef/` yok.
-  Yeniden üretme: `python training/kart_bagimsiz_uret.py <kayit_klasoru> <cikti> --kart kart2
+- `ek_gercek_kart_bagimsiz/` (Kart B, **v3 için bağımsız, v4 için bağımsız değil**): 40 pencere, sınıf
+  başına 10. Bu kayıtlara v3 ayarlanırken hiç bakılmadı. v4'ün mag gürültü aralığı ve INT8 kalibrasyonu
+  ise bu karta bakılarak seçildi; bu yüzden v4'ün bu alt kümedeki sonucu bağımsız ölçüm değildir.
+  Normal: üç temiz kayıt (`kartB_60s`, `kartB_duragan`, `kartB_duragan_5dk`, toplam 6 dk 20 s). Arızalı:
+  kartta yazılımla enjekte edilen kayıtlar (arıza 5–12 sn). Fark edilemeyen türler (ivme/jiro donma, jiro
+  sıfır, mag donma) kurala göre dışarıda kaldı. Kalan türler: ivme kayma/gürültü/sıfır, jiro
+  kayma/gürültü, mag kayma/bozulma/gürültü/sıfır. `aciklama.csv` kartı, kaynak kaydı, başlangıç örneğini
+  ve arıza türünü; `kaynaklar.csv` her kaynak kaydın SHA-256'sını verir (kayıt adlarındaki kart öneki
+  `kartB_` olarak yazıldı; SHA-256 dosya içeriğinden). Seçilen pencerelerin hiçbiri `ek_gercek_kart/` ile
+  aynı değil (üretici bunu denetler). Temiz hâli bilinmediği için `hedef/` yok.
+  Yeniden üretme: `python training/kart_bagimsiz_uret.py <kayit_klasoru> <cikti> --kart kartB
   --olaylar <kayit_klasoru>/<olay_dosyasi>.csv --eski-pencereler test-seti/ek_gercek_kart/ornekler`
 
 ## Sonuçlar (model_v3, #11)
@@ -56,15 +63,18 @@ Bu sette (400 pencere) model_v3, C7x INT8 (TIDL benzetimi; onnxruntime, `to_mode
 
 ### Gerçek kart (Model A, FP32, onnxruntime)
 
-| | model_v3 | model_v4 |
-|---|---|---|
-| `ek_gercek_kart_bagimsiz/` (kart2, 40 pencere) makro-F1 | 0,742 | 0,758 |
-| kart2 temiz kayıtlar, tüm pencereler (adım 16, 2315 pencere): Normal | %73–81 | %99 |
-| kart2 jiro kayması / ivme kayması yakalama | %0 / %0 | %0 / %0 |
-| kart2 mag kayması yakalama | %95 | %29 |
-| `ek_gercek_kart/` (kart1, bağımsız değil) makro-F1 | 0,777 | 0,777 |
+v4 sütunundaki Kart B rakamları bağımsız değildir (v4 bu karta bakılarak ayarlandı); v3 sütunu bağımsızdır.
+Kart A satırı iki sürüm için de bağımsız değildir.
 
-Kart2'de manyetometre gürültüsü kart1'in yaklaşık iki katı; v3 temiz veride yanlış mag alarmı veriyor,
-v4 bunu gideriyor ama mag kaymasını kaçırmaya başlıyor. İvme ve jiro kayması iki sürümde de bu kartta
-yakalanmıyor (bilinen sınır). Gürültü, sıfıra düşme ve manyetik bozulma arızaları iki sürümde de
-%98–100 yakalanıyor.
+| | model_v3 | model_v4 (Kart B'ye göre ayarlı) |
+|---|---|---|
+| `ek_gercek_kart_bagimsiz/` (Kart B, 40 pencere) makro-F1 | 0,742 | 0,758 |
+| Kart B temiz kayıtlar, tüm pencereler (adım 16, 2315 pencere): Normal | %73–81 | %99 |
+| Kart B jiro kayması / ivme kayması yakalama | %0 / %0 | %0 / %0 |
+| Kart B mag kayması yakalama | %95 | %29 |
+| `ek_gercek_kart/` (Kart A) makro-F1 | 0,777 | 0,777 |
+
+Kart B'de manyetometre gürültüsü Kart A'nın yaklaşık iki katı (normalize, eksen başına 0,042 / 0,020); v3
+temiz veride yanlış mag alarmı veriyor, v4 bunu gideriyor ama mag kaymasını kaçırmaya başlıyor. İvme ve
+jiro kayması iki sürümde de bu kartta yakalanmıyor (bilinen sınır). Gürültü, sıfıra düşme ve manyetik
+bozulma arızaları iki sürümde de %98–100 yakalanıyor.
