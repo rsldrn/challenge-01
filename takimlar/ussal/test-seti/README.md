@@ -22,6 +22,35 @@ Jüri Heyeti'nin modeli test etmesi için gereken test verisini bu klasöre koyu
   değil). Temiz hâli bilinmediği için `hedef/` yok.
 - Yeniden üretme: `python training/test_seti_uret.py <broad_csv_klasoru> <cikti>`
 
-model_v2 (normalize I/O) ile bu sette kontrol (onnxruntime, `to_model_a_input` / `from_model_b_output`):
-Model A makro-F1 0.838, normal'i arıza sanma %8.0; sanal jiroskop R² 0.78 (normal pencereler);
-gerçek mıknatıs pencerelerinin 13/13'ü mag arızası.
+- `ek_gercek_kart/`: kendi kartımızdaki (ICM-20948) kayıtlardan 40 pencere, sınıf başına 10. Normal
+  pencereler `duragan_10dk` kaydından, arızalı pencereler kartta yazılımla arıza enjekte edilen kayıtlardan
+  (`e2_*`, `enj_*`; `olaylar.csv` arıza aralığını verir). Etiket kuralı yukarıdakiyle aynı (K-08 + fark
+  edilebilirlik); fark edilemeyen türler (ör. durağan kartta donma) alınmadı. Kaynak kayıt ve başlangıç
+  örneği `aciklama.csv`'de. Temiz hâli bilinmediği için `hedef/` yok.
+  **Bağımsız değildir:** bu kayıtlar model_v3'ün kart artırma parametreleri (manyetik eğim, mag gürültüsü,
+  tekrar eden örnekler) seçilirken incelendi. Yalnızca kart verisinin biçimini ve etiket kuralını göstermek
+  için tutuluyor; başarım iddiası için `ek_gercek_kart_bagimsiz/` kullanılır.
+  Yeniden üretme: `python training/kart_degerlendir.py altkume <kayit_klasoru> <cikti>`
+- `ek_gercek_kart_bagimsiz/` (hazırlanıyor): model ayarlanırken hiç bakılmamış yeni kart kayıtlarından
+  (o1-06 kartı) aynı kurallarla seçilen pencereler. `aciklama.csv` kartı, kaynak kaydı, başlangıç örneğini
+  ve arıza türünü; `kaynaklar.csv` her kaynak kaydın SHA-256'sını verir. Üretici, eski kayıtlarla aynı dosya
+  ya da eski alt kümede bulunan bir pencere görürse durur.
+  Yeniden üretme: `python training/kart_bagimsiz_uret.py <kayit_klasoru> <cikti> --kart o1-06
+  --haric <eski_kayit_klasoru> --eski-pencereler test-seti/ek_gercek_kart/ornekler`
+
+## Sonuçlar (model_v3, #11)
+
+Bu sette (400 pencere) model_v3, C7x INT8 (TIDL benzetimi; onnxruntime, `to_model_a_input` /
+`from_model_b_output`):
+
+| | Değer |
+|---|---|
+| Model A makro-F1 | 0,851 (FP32 0,850) |
+| Normal'de yanlış alarm | %2 |
+| C7x ↔ CPU karar uyumu | %99 |
+| Sanal jiroskop R² (Model B, normal pencereler) | 0,741 |
+| Gerçek mıknatıs (`ek_gercek_miknatis/`) | 13/13 mag arızası |
+
+`ek_gercek_kart/` (FP32, bağımsız değil, yalnızca bilgi için): makro-F1 0,777, Normal'de yanlış alarm %0;
+ivme kaymasının ve manyetometre pencerelerinin bir kısmı Normal sanılıyor. Bağımsız kart sonucu
+`ek_gercek_kart_bagimsiz/` eklenince buraya yazılacak.
