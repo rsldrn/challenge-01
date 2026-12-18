@@ -37,7 +37,7 @@ Jüri Heyeti'nin modeli test etmesi için gereken test verisini bu klasöre koyu
   Yeniden üretme: `python training/kart_degerlendir.py altkume <kayit_klasoru> <cikti>`
 - `ek_gercek_kart_bagimsiz/` (Kart B, **v3 için bağımsız, v4 için bağımsız değil**): 40 pencere, sınıf
   başına 10. Bu kayıtlara v3 ayarlanırken hiç bakılmadı. v4'ün mag gürültü aralığı ve INT8 kalibrasyonu
-  ise bu karta bakılarak seçildi; bu yüzden v4'ün bu alt kümedeki sonucu bağımsız ölçüm değildir.
+  ise bu karta bakılarak seçildi; bu yüzden v4'ün bu alt kümedeki sonucu bağımsız değildir (aynı kartta yeni kayıt sayılır).
   Normal: üç temiz kayıt (`kartB_60s`, `kartB_duragan`, `kartB_duragan_5dk`, toplam 6 dk 20 s). Arızalı:
   kartta yazılımla enjekte edilen kayıtlar (arıza 5–12 sn). Fark edilemeyen türler (ivme/jiro donma, jiro
   sıfır, mag donma) kurala göre dışarıda kaldı. Kalan türler: ivme kayma/gürültü/sıfır, jiro
@@ -58,11 +58,11 @@ Repodaki model v4 (Model A v4, Model B v3 derlemesi). C7x INT8, kartta `olcum/ca
 | Normal'de yanlış alarm | %2 | %2 |
 | Manyetometre F1 | 0,964 | 0,947 |
 | C7x ↔ CPU karar uyumu | %99 | %98 |
-| Sanal jiroskop R² (Model B, normal pencereler) | 0,741 | 0,741 (Model B v3 ile aynı) |
+| Sanal jiroskop R² (Model B, jiroskop arızalı pencereler) | 0,741 | 0,741 (Model B v3 ile aynı) |
 | `ek_gercek_kart_bagimsiz/` (Kart B) makro-F1 | 0,746 | 0,753 (**v4 için bağımsız değil**) |
-| Gerçek mıknatıs (`ek_gercek_miknatis/`) | 13/13 mag arızası | — |
+| Gerçek mıknatıs (`ek_gercek_miknatis/`) | 13/13 mag arızası | 13/13 mag arızası |
 
-### Gerçek kart (Model A, FP32, onnxruntime)
+### Gerçek kart, pencere bazında (Model A, FP32, onnxruntime)
 
 v4 sütunundaki Kart B rakamları bağımsız değildir (v4 bu karta bakılarak ayarlandı); v3 sütunu bağımsızdır.
 Kart A satırı iki sürüm için de bağımsız değildir.
@@ -71,11 +71,19 @@ Kart A satırı iki sürüm için de bağımsız değildir.
 |---|---|---|
 | `ek_gercek_kart_bagimsiz/` (Kart B, 40 pencere) makro-F1 | 0,742 | 0,758 |
 | Kart B temiz kayıtlar, tüm pencereler (adım 16, 2315 pencere): Normal | %73–81 | %99 |
-| Kart B jiro kayması / ivme kayması yakalama | %0 / %0 | %0 / %0 |
-| Kart B mag kayması yakalama | %95 | %29 |
+| Kart B jiro kayması / ivme kayması: doğru sınıflanan arızalı pencere | %0 / %0 | %0 / %0 |
+| Kart B mag kayması: doğru sınıflanan arızalı pencere (tek kayıt, genlik taban alanın 0,23 katı) | %95 | %29 |
 | `ek_gercek_kart/` (Kart A) makro-F1 | 0,777 | 0,777 |
 
 Kart B'de manyetometre gürültüsü Kart A'nın yaklaşık iki katı (normalize, eksen başına 0,042 / 0,020); v3
-temiz veride yanlış mag alarmı veriyor, v4 bunu gideriyor ama mag kaymasını kaçırmaya başlıyor. İvme ve
-jiro kayması iki sürümde de bu kartta yakalanmıyor (bilinen sınır). Gürültü, sıfıra düşme ve manyetik
-bozulma arızaları iki sürümde de %98–100 yakalanıyor.
+temiz veride yanlış mag alarmı veriyor, v4 bunu gideriyor ama taban alanın 0,3 katının altındaki
+genliklerde mag kaymasını kaçırıyor. Gürültü, sıfıra düşme ve manyetik bozulma arızaları iki sürümde de
+%98–100 yakalanıyor.
+
+Bu tablo pencere bazındadır: her pencere tek başına sınıflanır. Akışta kilit oranı ayrı bir ölçümdür
+(`CanliFdir`, art arda pencerelerle karar kilitlenir). v4, C7x, akışta kilit: jiroskop sapması 6/12, mag
+sapması 9/12, ivme sapması 0/11. Pencere bazında %0 görünen jiroskop sapması akışta yarı yarıya
+kilitleniyor; ivme sapması ikisinde de yakalanmıyor (bilinen sınır).
+
+v4'ün gürültü aralığı Kart B'nin gürültüsüne göre seçildi. Kart B'de alınan yeni kayıtlar (canlı ölçüm
+dahil) bağımsız sonuç değil, aynı kartta yeni kayıttır. Görülmemiş bir karttan kanıt yok.
