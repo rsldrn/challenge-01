@@ -43,14 +43,14 @@ GRUP_ADI = {"acc": "İVME", "gyro": "JİROSKOP", "mag": "MANYETOMETRE"}
 EKRAN_ADIMI = 10         # her 10 örnekte bir ekran güncellenir (10 Hz)
 
 
-def _ekran_sureci(kuyruk, yenileme_hz):
+def _ekran_sureci(kuyruk, yenileme_hz, roll_ofset):
     """Ayrı süreçte çalışır ve konsolu çizer. Çizim kart işlemcisinde on milisaniyeler sürdüğü için
     sensör döngüsüyle aynı süreçte yapılırsa örnek kaçırılır."""
     signal.signal(signal.SIGINT, signal.SIG_IGN)        # Ctrl+C'yi ana süreç karşılar ve ekranı kapatır
     ilk = kuyruk.get()                                  # açılış iletileri bitene kadar ekran açılmaz
     if ilk is None:
         return
-    with Konsol(yenileme_hz=yenileme_hz) as konsol:
+    with Konsol(yenileme_hz=yenileme_hz, roll_ofset=roll_ofset) as konsol:
         konsol.guncelle(*ilk)
         while (mesaj := kuyruk.get()) is not None:
             konsol.guncelle(*mesaj)
@@ -59,9 +59,9 @@ def _ekran_sureci(kuyruk, yenileme_hz):
 class Ekran:
     """Konsolu ayrı süreçte çalıştırır; guncelle() beklemez, ekran yetişemezse kare atlanır."""
 
-    def __init__(self, yenileme_hz=10):
+    def __init__(self, yenileme_hz=10, roll_ofset=0.0):
         self._kuyruk = multiprocessing.Queue(maxsize=4)
-        self._surec = multiprocessing.Process(target=_ekran_sureci, args=(self._kuyruk, yenileme_hz), daemon=True)
+        self._surec = multiprocessing.Process(target=_ekran_sureci, args=(self._kuyruk, yenileme_hz, roll_ofset), daemon=True)
         self._surec.start()
 
     def guncelle(self, state, alt_bilgi):
@@ -220,7 +220,7 @@ class Dongu:
 
 def calistir(a):
     yollar = model_yollari(a)
-    ekran = Ekran()             # hızlandırıcı ve sensör açılmadan önce ayrılır; ilk kareye kadar bekler
+    ekran = Ekran(roll_ofset=a.roll_ofset)   # hızlandırıcı ve sensör açılmadan önce ayrılır; ilk kareye kadar bekler
     try:
         return _dongu(a, yollar, ekran)
     finally:
@@ -284,6 +284,8 @@ def main():
     p.add_argument("--hizli", action="store_true", help="csv kaynağında beklemeden oynat (deneme)")
     p.add_argument("--onceliksiz", action="store_true", help="sensör döngüsüne gerçek zaman önceliği verme")
     p.add_argument("--seed", type=int, help="enjeksiyon rastgeleliği için tohum")
+    p.add_argument("--roll-ofset", type=float, default=0.0,
+                   help="yalnızca ekrandaki roll açısına eklenen sabit (derece); sensör ters monteliyse 180")
     a = p.parse_args()
     if a.kaynak == "csv" and not a.csv:
         p.error("--kaynak csv için --csv gerekli")
