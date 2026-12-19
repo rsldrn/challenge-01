@@ -51,7 +51,18 @@ Jüri Heyeti'nin modeli test etmesi için gereken test verisini bu klasöre koyu
   Yeniden üretme: `python training/kart_bagimsiz_uret.py <kayit_klasoru> <cikti> --kart kartB
   --olaylar <kayit_klasoru>/<olay_dosyasi>.csv --eski-pencereler test-seti/ek_gercek_kart/ornekler`
 
-- Kart D alt kümesi (pencere bazında, v3 ve v4 için bağımsız): _hazırlanıyor._
+- `ek_gercek_kart_d/` (Kart D, **v3 ve v4 için bağımsız**): 40 pencere, sınıf başına 10. Hiçbir model
+  sürümü ayarlanırken (artırma aralıkları, en iyi epoch seçimi, INT8 kalibrasyonu) Kart D'ye ya da
+  kayıtlarına bakılmadı; kayıtlar v4 dondurulduktan sonra alındı. Normal: iki temiz kayıt (`kartD_60s`,
+  `kartD_1219_temiz_5dk`, toplam 6 dk). Arızalı: kartta yazılımla enjekte edilen kayıtlar (arıza 5–12 sn).
+  Fark edilemeyen türler (ivme/jiro donma, jiro sıfır, mag donma) kurala göre dışarıda kaldı. Dağılım:
+  ivme kayma 4 / gürültü 3 / sıfır 3; jiro kayma 5 / gürültü 5; mag kayma 3 / bozulma 3 / gürültü 2 /
+  sıfır 2. `aciklama.csv` ve `kaynaklar.csv` Kart B alt kümesiyle aynı biçimde. Üretici şunları denetledi:
+  kaynak kayıtların hiçbiri Kart B kayıtlarıyla aynı dosya değil (SHA-256), seçilen pencerelerin hiçbiri
+  `ek_gercek_kart/` ya da `ek_gercek_kart_bagimsiz/` ile aynı değil. Temiz hâli bilinmediği için `hedef/` yok.
+  Yeniden üretme: `python training/kart_bagimsiz_uret.py <kayit_klasoru> <cikti> --kart kartD
+  --olaylar <kayit_klasoru>/kartD_olaylar.csv --haric <kartB_kayit_klasoru> --eski-pencereler
+  test-seti/ek_gercek_kart/ornekler test-seti/ek_gercek_kart_bagimsiz/ornekler`
 
 ## Sonuçlar (model_v4, #16)
 
@@ -70,6 +81,7 @@ Repodaki model v4 (Model A v4, Model B v3 derlemesi). C7x INT8, kartta `olcum/ca
 ### Gerçek kart, pencere bazında (Model A, FP32, onnxruntime)
 
 v4 sütunundaki Kart B rakamları bağımsız değildir (v4 bu karta bakılarak ayarlandı); v3 sütunu bağımsızdır.
+Kart D satırları iki sürüm için de bağımsızdır.
 Kart A satırı iki sürüm için de bağımsız değildir.
 
 | | model_v3 | model_v4 (Kart B'ye göre ayarlı) |
@@ -79,7 +91,11 @@ Kart A satırı iki sürüm için de bağımsız değildir.
 | Kart B jiro kayması / ivme kayması: doğru sınıflanan arızalı pencere | %0 / %0 | %0 / %0 |
 | Kart B mag kayması: doğru sınıflanan arızalı pencere (tek kayıt, genlik taban alanın 0,23 katı) | %95 | %29 |
 | `ek_gercek_kart/` (Kart A) makro-F1 | 0,777 | 0,777 |
-| Kart D alt kümesi makro-F1 (**bağımsız**) | _hazırlanıyor_ | _hazırlanıyor_ |
+| `ek_gercek_kart_d/` (Kart D, 40 pencere) makro-F1 (**bağımsız**) | 0,874 | 0,896 |
+| Kart D, tüm pencereler (adım 16, 15 kayıt, **bağımsız**) makro-F1 | 0,870 | 0,898 |
+| Kart D temiz kayıtlar (2210 pencere): Normal | %99,8 | %100 |
+| Kart D arıza öncesi pencereler (13 kayıt, 143 pencere): yanlış alarm | 4 | 0 |
+| Kart D jiro kayması / ivme kayması / mag kayması: doğru sınıflanan arızalı pencere | %95 / %0 / %100 | %100 / %17 / %95 |
 
 Kart B'de manyetometre gürültüsü Kart A'nın yaklaşık iki katı (normalize, eksen başına 0,042 / 0,020); v3
 temiz veride yanlış mag alarmı veriyor, v4 bunu gideriyor ama Kart B'deki mag kayması kaydını çoğunlukla

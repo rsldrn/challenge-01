@@ -6,7 +6,7 @@ yeni bir kayıt oturumuna uygular ve eski kayıtlardan hiçbir şeyin karışmad
 
 Kullanım:
   python training/kart_bagimsiz_uret.py <kayit_klasoru> <cikti_klasoru> --kart kartB \
-      [--haric <eski_kayit_klasoru_veya_sha256_listesi> ...] [--eski-pencereler test-seti/ek_gercek_kart/ornekler] \
+      [--haric <eski_kayit_klasoru_veya_sha256_listesi> ...] [--eski-pencereler test-seti/ek_gercek_kart/ornekler ...] \
       [--adet 10] [--seed 2026] [--eksen yz] [--model <model_a.onnx>]
 
 Kayıt klasörü (kart_degerlendir.py ile aynı biçim):
@@ -16,7 +16,7 @@ Kayıt klasörü (kart_degerlendir.py ile aynı biçim):
 
 Bağımsızlık denetimi (biri tutmazsa betik durur, çıktı yazılmaz):
   - --haric: verilen klasördeki .csv'lerin ya da listedeki SHA-256 değerlerinin hiçbiri yeni kayıtlarda yok.
-  - --eski-pencereler: seçilen hiçbir pencere eski alt kümedeki bir pencereyle aynı değil.
+  - --eski-pencereler: seçilen hiçbir pencere eski alt kümelerdeki (birden fazla klasör verilebilir) bir pencereyle aynı değil.
   - Her kaynak dosyanın SHA-256'sı kaynaklar.csv'ye yazılır; alt küme sonradan da doğrulanabilir.
 
 Seçim: sınıf başına --adet pencere. Normal pencereler arızasız kayıtlara sırayla dağıtılır (stride 128,
@@ -67,12 +67,10 @@ def haric_hashes(paths):
     return out
 
 
-def old_windows(folder):
-    """Eski alt kümenin pencereleri (ham 9 sütun, zaman damgası hariç), yuvarlanmış: birebir eşleşme için."""
-    if not folder:
-        return set()
+def old_windows(folders):
+    """Eski alt kümelerin pencereleri (ham 9 sütun, zaman damgası hariç), yuvarlanmış: birebir eşleşme için."""
     out = set()
-    for f in glob.glob(os.path.join(folder, "*.csv")):
+    for f in (f for d in folders for f in glob.glob(os.path.join(d, "*.csv"))):
         d = np.loadtxt(f, delimiter=",", skiprows=1)[:, 1:]
         out.add(np.round(d, 4).tobytes())
     return out
@@ -84,7 +82,7 @@ def main():
     ap.add_argument("--olaylar", default=None, help="olay dosyası (varsayılan: klasördeki *olaylar.csv)")
     ap.add_argument("--kart", required=True, help="kaydın alındığı kart (ör. kartB); aciklama.csv'ye yazılır")
     ap.add_argument("--haric", nargs="*", default=[], help="kullanılmaması gereken eski kayıtlar")
-    ap.add_argument("--eski-pencereler", default=None, help="eski alt kümenin ornekler/ klasörü")
+    ap.add_argument("--eski-pencereler", nargs="*", default=[], help="eski alt kümelerin ornekler/ klasörleri")
     ap.add_argument("--adet", type=int, default=10, help="sınıf başına pencere")
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--eksen", choices=["yz"], default=None)
