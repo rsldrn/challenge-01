@@ -413,9 +413,9 @@ Kodda ve `test-seti/README.md`'de geçen bazı adlar ekibin iç belgelerinden ge
 ## Takım ve lisans
 
 - **Takım:** ussal
-- **Takım Kaptanı:** [DOLDUR, teslim: GitHub kullanıcı adı]
+- **Takım Kaptanı:** pnomokok
 - **Üyeler:** rsldrn, pnomokok, isuyildiz
-- **Danışman:** [DOLDUR, teslim: var / yok]
+- **Danışman:** yok
 - **Lisans:** Bu repodaki çalışmalar referans repodaki lisans koşullarına tabidir; [LICENSE](LICENSE) dosyasına bakın.
 - **Üçüncü taraf model, veri seti ve kütüphaneler:**
   - Veri seti: BROAD (Laidig vd., 2021), CC BY 4.0. Atıf ve yapılan değişiklikler aşağıda.
