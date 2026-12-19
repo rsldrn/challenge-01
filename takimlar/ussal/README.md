@@ -110,13 +110,17 @@ Açılış kalibrasyonunda okunamayan (NaN) manyetometre örnekleri ortalamaya k
 
 #### Karar kilidi ve çalışma modu
 
-<!-- DOLDUR: fdir_engine/degerlendir ve karar kilidi ayrıntıları -->
-
 Canlı sistemde (`src/fdir_engine.py`, `CanliFdir`) Model A her 16 örnekte bir (160 ms) son 128 örneklik pencereyi sınıflar. Bir grup, Model A aynı arıza sınıfını art arda en az 6 pencerede 0,7 güvenin üstünde verirse sağlıksız sayılır. Tek pencerelik yanlış alarmlar böylece yönelimi bozmaz. Karar **kilitlenir** ve yalnızca elle sıfırlanınca (`r` tuşu) kalkar. Sebep: sapma tepe değerde sabit kalınca birkaç saniye sonra pencereler modelin eğitimde görmediği bir duruma girer ve model "Normal" diyebilir; arıza ise sürmektedir. Kilitliyken başka bir gruptaki yeni arıza dikkate alınmaz (tek arıza varsayımı).
 
-Varsayılan mod **sanalsızdır**: sistem arızayı tespit edip izole eder ve arızalı grubu yönelim filtresinden çıkarır, ancak yerine sanal sinyal koymaz. Sanal jiroskop `src/fdir_engine.py --sanal` ile açılır.
+Varsayılan mod **sanalsızdır**: sistem arızayı tespit edip izole eder ve arızalı grubu yönelim filtresinden çıkarır, ancak yerine sanal sinyal koymaz.
 
-[DOLDUR, teslim: sanalsız modun gerekçesi ve fdir_engine / degerlendir.py ayrıntıları]
+Varsayılanın sanalsız olmasının üç nedeni var:
+
+- **Sanal sinyal yalnızca jiroskop için anlamlı.** Sanal ivme ve sanal manyetometrenin R²'si sıfırın altında (−0,07 ve −0,09, bkz. [Sınırlamalar](#sınırlamalar)). Bu iki grup için tek güvenli seçenek sensörü süzgeçten çıkarmaktır.
+- **Sanal jiroskop henüz hedefe ulaşmadı.** C7x'te R² 0,741 (hedef 0,75); değer yaklaşık 160 ms geriden geliyor ve neredeyse yalnızca öteleme olan hareketlerde doğruluğu düşüyor. Hatalı bir sanal açısal hız doğrudan süzgece karışır; jiroskobu çıkarmak ise yönelimi ölçüm düzeltmesine bırakır.
+- **Süzgeç arızalı grup olmadan da sürer.** Korumalı Madgwick süzgeci sağlıksız grubun katkısını atlar. Manyetometre çıkarılınca 6 eksenli çalışır (yaw yalnızca jiroskopla ilerler). İvme çıkarılınca eğim düzeltmesi durur ve yalnızca jiroskop entegre edilir; manyetometre düzeltmesi ivmeye bağlı olduğu için onunla birlikte atlanır. Jiroskop çıkarılınca dönüş ilerletilmez, yönelim ivme ve manyetometre düzeltmesiyle izlenir; bu sırada süzgeç kazancı (β) 0,05'ten 0,3'e çıkarılır, böylece süzgeç ölçümlere daha hızlı yaklaşır.
+
+Sanal mod bir kayıt üzerinde `src/fdir_engine.py --sanal` ile denenebilir; canlı döngüde (`live_demo.py`) bu seçenek yoktur. Aynı komutta `--kilitsiz` kilidi kapatır: grup, art arda 3 pencerede başka sonuç gelince yeniden sağlıklı sayılır (kayıttan deneme için). `--b-adim`, sanal mod açıkken Model B'nin kaç örnekte bir çalışacağını belirler (varsayılan 1).
 
 `degerlendir.sh` ise kilit kullanmaz: `test-seti/` içindeki her pencereyi tek başına sınıflar (pencere bazında makro-F1).
 
