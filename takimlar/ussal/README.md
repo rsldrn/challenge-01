@@ -420,7 +420,20 @@ Kodda ve `test-seti/README.md`'de geçen bazı adlar ekibin iç belgelerinden ge
 - **Üçüncü taraf model, veri seti ve kütüphaneler:**
   - Veri seti: BROAD (Laidig vd., 2021), CC BY 4.0. Atıf ve yapılan değişiklikler aşağıda.
   - Hazır model kullanılmadı.
-  - Kütüphaneler: [DOLDUR, teslim: lisans listesi; ör. numpy (BSD-3-Clause), onnxruntime ve TIDL (TI paketi), rich (MIT), PyTorch (BSD-3-Clause, yalnızca eğitimde), scipy (BSD-3-Clause)]
+  - Kütüphaneler (hiçbiri değiştirilmeden kullanıldı):
+
+| Kütüphane | Nerede | Lisans |
+|---|---|---|
+| NumPy | kartta ve eğitimde | BSD-3-Clause |
+| ONNX Runtime | kartta (TI'ın Edge AI paketindeki sürüm) ve PC'de | MIT |
+| TIDL çalışma zamanı ve `TIDLExecutionProvider` (t3-gem-o1-edgeai) | kartta, C7x çıkarımı | Texas Instruments lisansı (SDK ile gelir) |
+| edgeai-tidl-tools 11_00_06_00 | PC'de, modelleri C7x için derleme | Texas Instruments Text File License |
+| Rich | kartta, terminal konsolu | MIT |
+| PyTorch | yalnızca eğitim ve ONNX dışa aktarımı | BSD-3-Clause |
+| SciPy | klasik baz çizgiler ve eğitim | BSD-3-Clause |
+| scikit-learn | eğitimde metrikler | BSD-3-Clause |
+| h5py | BROAD HDF5 dosyalarının okunması | BSD-3-Clause |
+| Matplotlib | grafikler | Matplotlib lisansı (PSF tabanlı) |
 
 ### Veri seti lisansı ve atıf
 
