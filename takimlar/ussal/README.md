@@ -303,7 +303,7 @@ Aynı C7x INT8 derlemesi kartlar arasında tekrarlanabilir: aynı kayıtlar üç
 
 Pencere bazında jiroskop kayması kayıt setinde yakalanıyor görünse de canlı denemelerde akıştaki kilit oranı düşük (bkz. [Sapma arızaları](#sapma-arızaları-pencere-bazında-ve-akışta)).
 
-v3 de Kart D'de neredeyse temiz çalışıyor; Kart D'nin manyetometre gürültüsü Kart B'den düşük. Bu yüzden v4'ün v3'e üstünlüğünün kanıtı Kart B'dir: Kart B temiz kayıtlarında Normal %77'den %99'a çıktı, yanlış manyetometre kilidi 3'ten 0'a indi. [DOLDUR, donanım: v3'ün Kart B'deki yanlış kilit sayısı. Bir ölçümde 5 dk'da 2, diğerinde temiz kayıtların tamamında (6 dk 20 s) 3. Hangisi yazılacak?] Kart A'nın 12 dakikalık temiz kaydında iki sürümde de yanlış kilit yok.
+v3 de Kart D'de neredeyse temiz çalışıyor; Kart D'nin manyetometre gürültüsü Kart B'den düşük. Bu yüzden v4'ün v3'e üstünlüğünün kanıtı Kart B'dir: Kart B'nin üç temiz kaydında (toplam 6 dk 20 s, C7x INT8) model_v3 3 yanlış manyetometre kilidi veriyordu; model_v4 aynı kayıtlarda 0 veriyor. Pencere bazında Normal oranı %77'den %99'a çıktı. Kart A'nın 12 dakikalık temiz kaydında iki sürümde de yanlış kilit yok.
 
 #### Kart B (v3 için bağımsız, v4 için aynı kartta yeni kayıt)
 
@@ -374,7 +374,7 @@ Model A'nın arıza tipine göre yakalama oranı (BROAD test, v4): donma, sıfı
 
 ## Demo videosu
 
-[DOLDUR, donanım: YouTube bağlantısı]
+https://www.youtube.com/watch?v=qLixvTnhIxA
 
 70 saniyelik kesintisiz ekran kaydı. Kart üstü IMU'dan canlı okuma, C7x üzerinde çıkarım (açılışta "Offloaded Nodes 25/25", ekranda `TIDLExecutionProvider`). Çekim, yarışmanın uzaktan erişim kartlarından birinde yapıldı: model eğitilirken ve ayarlanırken hiç kullanılmamış Kart D. Videodaki veri canlı sensörden gelir; eğitim ya da test verisinin parçası değildir. Arızalar yazılımla eklenir ve ekranda "YAZILIMSAL ENJEKSİYON" olarak görünür. Çekim boyunca atlanan örnek 0.
 
