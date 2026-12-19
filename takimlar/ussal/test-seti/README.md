@@ -97,7 +97,7 @@ Kart A satırı iki sürüm için de bağımsız değildir.
 | Kart D arıza öncesi pencereler (13 kayıt, 143 pencere): yanlış alarm | 4 | 0 |
 | Kart D jiro kayması / ivme kayması / mag kayması: doğru sınıflanan arızalı pencere | %95 / %0 / %100 | %100 / %17 / %95 |
 
-Kart B'de manyetometre gürültüsü Kart A'nın yaklaşık iki katı (normalize, eksen başına 0,042 / 0,020); v3
+Kart B'de manyetometre gürültüsü Kart A'nın yaklaşık iki katı (normalize, eksen başına 0,041 / 0,020); v3
 temiz veride yanlış mag alarmı veriyor, v4 bunu gideriyor ama Kart B'deki mag kayması kaydını çoğunlukla
 kaçırıyor. Gürültü, sıfıra düşme ve manyetik bozulma arızaları iki sürümde de
 %98–100 yakalanıyor.
