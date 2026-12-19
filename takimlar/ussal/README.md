@@ -14,14 +14,14 @@ Dron, robot ve el cihazlarının yönelim hesabı IMU'ya dayanır. Sensörlerden
 
 ## Donanım düzeneği
 
-<!-- Bu bölümü Irmak'ın taslağı tamamlayacak (donanım ayrıntıları ve bağlantı şeması). -->
+<!-- DOLDUR: donanım ayrıntıları ve bağlantı şeması -->
 
 - **Kart:** T3 Gemstone O1 (TI AM67A; C7x DSP ve MMA hızlandırıcısı).
 - **Sensör:** Kart üstü TDK InvenSense ICM-20948 9 eksenli IMU (ivmeölçer ve jiroskop) ve içindeki AK09916 manyetometre. SPI üzerinden `/dev/spidev0.3` ile okunur (`src/spi_reader.py`).
 - **Örnekleme:** 100 Hz, ivme m/s², jiroskop rad/s, manyetometre µT.
 - **Arıza üretimi:** Arızalar sensöre dokunmadan yazılımla, okunan örneğe bindirilir (`InjectedSource`); ekranda her zaman "YAZILIMSAL ENJEKSİYON" olarak gösterilir.
 
-[Irmak: bağlantı ayrıntıları, kartların uzaktan erişimle kullanımı ve düzenek açıklaması]
+[DOLDUR, donanım: bağlantı ayrıntıları, kartların uzaktan erişimle kullanımı ve düzenek açıklaması]
 
 ![Düzenek](docs/duzenek.jpg)
 
@@ -48,7 +48,7 @@ sudo python3 olcum/calistir.py --takim ussal
 
 İlk 2 saniye açılış kalibrasyonudur; kart bu sırada sabit durmalıdır. Canlı konsolda tuşlarla arıza enjekte edilir: `1 2 3` grup seçer (ivme, jiroskop, manyetometre), `f z d n` seçili gruba donma, sıfır, sapma ve gürültü ekler, `m` manyetik bozulma ekler, `x` enjeksiyonu kapatır, `r` arıza kilidini sıfırlar, `q` çıkar. `--senaryo "6:gyro:noise,14:kapat,16:sifirla"` aynı işleri zamanla yapar (kesintisiz çekim için).
 
-[Irmak: canlı döngünün kartta çalıştırılma ayrıntıları ve sık karşılaşılan sorunlar]
+[DOLDUR, donanım: canlı döngünün kartta çalıştırılma ayrıntıları ve sık karşılaşılan sorunlar]
 
 ## Model
 
@@ -96,13 +96,13 @@ Açılış kalibrasyonunda okunamayan (NaN) manyetometre örnekleri ortalamaya k
 
 #### Karar kilidi ve çalışma modu
 
-<!-- Bu bölümü Rabia'nın taslağı genişletecek (fdir_engine/degerlendir, karar kilidi, sanalsız modun gerekçesi). -->
+<!-- DOLDUR: fdir_engine/degerlendir ve karar kilidi ayrıntıları -->
 
 Canlı sistemde (`src/fdir_engine.py`, `CanliFdir`) Model A her 16 örnekte bir (160 ms) son 128 örneklik pencereyi sınıflar. Bir grup, Model A aynı arıza sınıfını art arda en az 6 pencerede 0,7 güvenin üstünde verirse sağlıksız sayılır. Tek pencerelik yanlış alarmlar böylece yönelimi bozmaz. Karar **kilitlenir** ve yalnızca elle sıfırlanınca (`r` tuşu) kalkar. Sebep: sapma tepe değerde sabit kalınca birkaç saniye sonra pencereler modelin eğitimde görmediği bir duruma girer ve model "Normal" diyebilir; arıza ise sürmektedir. Kilitliyken başka bir gruptaki yeni arıza dikkate alınmaz (tek arıza varsayımı).
 
 Varsayılan mod **sanalsızdır**: sistem arızayı tespit edip izole eder ve arızalı grubu yönelim filtresinden çıkarır, ancak yerine sanal sinyal koymaz. Sanal jiroskop `src/fdir_engine.py --sanal` ile açılır.
 
-[Rabia: sanalsız modun gerekçesi ve fdir_engine / degerlendir.py ayrıntıları]
+[DOLDUR, teslim: sanalsız modun gerekçesi ve fdir_engine / degerlendir.py ayrıntıları]
 
 `degerlendir.sh` ise kilit kullanmaz: `test-seti/` içindeki her pencereyi tek başına sınıflar (pencere bazında makro-F1).
 
@@ -212,13 +212,13 @@ Tüm rastgelelik sabit tohumla (2026) üretilir.
 | Gerçek mıknatıs (`ek_gercek_miknatis/`) | 13/13 manyetometre arızası |
 | Model A çıkarım gecikmesi, C7x (ortalama) | 1,43 ms |
 | Model B çıkarım gecikmesi, C7x (ortalama) | 1,50 ms |
-| Gecikme p95 / FPS | [Rabia: sonuc.json'daki gecikme_p95_ms ve fps] |
+| Gecikme p95 / FPS | [DOLDUR, teslim: sonuc.json'daki gecikme_p95_ms ve fps] |
 
 Aynı INT8 derlemesi üç kartta oynatılan 18 arıza denemesinde satır satır aynı kararı verdi; C7x sonucu karttan karta tekrarlanabilir.
 
 ### Hızlandırıcı ve CPU karşılaştırması
 
-<!-- Bu bölümü Rabia'nın gecikme tablosu tamamlayacak. -->
+<!-- DOLDUR: gecikme tablosu -->
 
 | | C7x (INT8) | CPU (FP32) | Not |
 |---|---|---|---|
@@ -229,7 +229,7 @@ Aynı INT8 derlemesi üç kartta oynatılan 18 arıza denemesinde satır satır 
 
 Model A 26 bin parametrelik küçük bir ağ olduğu için C7x'e veri taşıma maliyeti hesaplama kazancını dengeliyor. Canlı döngüde C7x döngüyü hızlandırmıyor, zamanlamayı kararlı tutuyor: hesap yükü ana işlemciden alındığı için 100 Hz okuma döngüsü örnek atlamadan çalışıyor (Kart D'de 5 dk canlı çalışmada atlanan örnek 0).
 
-[Rabia: p95/en büyük süre, CPU yükü ve sonuc.json ayrıntıları]
+[DOLDUR, teslim: p95/en büyük süre, CPU yükü ve sonuc.json ayrıntıları]
 
 ### Kart kayıtları
 
@@ -294,7 +294,7 @@ Pencere bazındaki oranlar her pencereyi tek başına sınıflar. Akışta kilit
 
 Sonuç sapmanın genliğine göre sıralanmıyor, yönüne bağlı. Özetle: **jiroskop sapması güvenilir yakalanmıyor, manyetometre sapması çoğunda yakalanıyor, ivme sapması yakalanmıyor.**
 
-[Irmak: kart ölçümlerinin ayrıntıları ve zamanlama ölçümü]
+[DOLDUR, donanım: kart ölçümlerinin ayrıntıları ve zamanlama ölçümü]
 
 ### Klasik baz çizgilerle kıyas
 
@@ -337,11 +337,11 @@ Model A'nın arıza tipine göre yakalama oranı (BROAD test, v4): donma, sıfı
 
 ## Demo videosu
 
-[Irmak: YouTube bağlantısı]
+[DOLDUR, donanım: YouTube bağlantısı]
 
 Video Kart D'de, canlı sensörle, C7x üzerinde v4 ile 70 saniye kesintisiz çekildi. Kart uzaktan erişimle kullanıldı. Arızalar yazılımla enjekte edildi ve ekranda "YAZILIMSAL ENJEKSİYON" olarak görünüyor. Jiroskop gürültüsü 1,1 sn'de, manyetik bozulma 1,2 sn'de kilitlendi; çekim boyunca atlanan örnek 0. Kart D'nin kayıtları hiçbir ayar adımında ve `test-seti/` içinde kullanılmadığı için videodaki başarım test verisinden avantaj almıyor.
 
-[Irmak: videonun saniye saniye akışı]
+[DOLDUR, donanım: videonun saniye saniye akışı]
 
 ## Bu yarışmadaki katkı
 
@@ -349,7 +349,7 @@ Proje bu yarışma için geliştirilmiştir.
 
 ## Kullanılan yapay zekâ araçları
 
-[Her üye kullandığı aracı ve ne için kullandığını ekler. Örnek: Claude (Anthropic): eğitim ve değerlendirme betiklerinin yazımı, sonuçların analizi, README taslakları.]
+[DOLDUR: Her üye kullandığı aracı ve ne için kullandığını ekler. Örnek: Claude (Anthropic): eğitim ve değerlendirme betiklerinin yazımı, sonuçların analizi, README taslakları.]
 
 ## Ekip içi adlar sözlüğü
 
@@ -368,14 +368,14 @@ Kodda ve `test-seti/README.md`'de geçen bazı adlar ekibin iç belgelerinden ge
 ## Takım ve lisans
 
 - **Takım:** ussal
-- **Takım Kaptanı:** [Rabia: GitHub kullanıcı adı]
+- **Takım Kaptanı:** [DOLDUR, teslim: GitHub kullanıcı adı]
 - **Üyeler:** rsldrn, pnomokok, isuyildiz
-- **Danışman:** [Rabia: var / yok]
+- **Danışman:** [DOLDUR, teslim: var / yok]
 - **Lisans:** Bu repodaki çalışmalar referans repodaki lisans koşullarına tabidir; [LICENSE](LICENSE) dosyasına bakın.
 - **Üçüncü taraf model, veri seti ve kütüphaneler:**
   - Veri seti: BROAD (Laidig vd., 2021), CC BY 4.0. Atıf ve yapılan değişiklikler aşağıda.
   - Hazır model kullanılmadı.
-  - Kütüphaneler: [Rabia: lisans listesi; ör. numpy (BSD-3-Clause), onnxruntime ve TIDL (TI paketi), rich (MIT), PyTorch (BSD-3-Clause, yalnızca eğitimde), scipy (BSD-3-Clause)]
+  - Kütüphaneler: [DOLDUR, teslim: lisans listesi; ör. numpy (BSD-3-Clause), onnxruntime ve TIDL (TI paketi), rich (MIT), PyTorch (BSD-3-Clause, yalnızca eğitimde), scipy (BSD-3-Clause)]
 
 ### Veri seti lisansı ve atıf
 
