@@ -14,41 +14,55 @@ Dron, robot ve el cihazlarının yönelim hesabı IMU'ya dayanır. Sensörlerden
 
 ## Donanım düzeneği
 
-<!-- DOLDUR: donanım ayrıntıları ve bağlantı şeması -->
+Ek donanım yok; yalnızca T3 Gemstone O1 (TI AM67A) ve kart üstü 9 eksenli IMU kullanılır.
 
-- **Kart:** T3 Gemstone O1 (TI AM67A; C7x DSP ve MMA hızlandırıcısı).
-- **Sensör:** Kart üstü TDK InvenSense ICM-20948 9 eksenli IMU (ivmeölçer ve jiroskop) ve içindeki AK09916 manyetometre. SPI üzerinden `/dev/spidev0.3` ile okunur (`src/spi_reader.py`).
-- **Örnekleme:** 100 Hz, ivme m/s², jiroskop rad/s, manyetometre µT.
-- **Arıza üretimi:** Arızalar sensöre dokunmadan yazılımla, okunan örneğe bindirilir (`InjectedSource`); ekranda her zaman "YAZILIMSAL ENJEKSİYON" olarak gösterilir.
-
-[DOLDUR, donanım: bağlantı ayrıntıları, kartların uzaktan erişimle kullanımı ve düzenek açıklaması]
+- **Sensör:** ICM-20948 (ivmeölçer + jiroskop) ve aynı çipin içindeki AK09916 manyetometre.
+- **Bağlantı:** kart üstü, SPI (`/dev/spidev0.3`, 1 MHz). Manyetometre, çipin dahili I2C yöneticisi üzerinden okunur; ayrı bir hat gerekmez.
+- **Örnekleme:** 100 Hz, ivme ±2 g, jiroskop ±250 °/s; birimler m/s², rad/s, µT. Çekirdekte IMU sürücüsü kullanılmaz; okuma kullanıcı alanından `spidev` ile yapılır (`src/spi_reader.py`). Kullanıcının `spi` grubunda olması yeterlidir.
+- **Zamanlama:** 5 dakikalık kayıtta örnekler arası süre 10,000 ms, en büyük sapma 0,2 ms'nin altında, atlanan örnek yok.
+- **Arızalar:** sensöre fiziksel müdahale edilmez. Arızalar okunan veriye yazılımla eklenir (`InjectedSource`) ve ekranda her zaman "YAZILIMSAL ENJEKSİYON" olarak gösterilir. Genlik aralıkları eğitimdekiyle aynı tanımdan gelir (`training/faults.py`).
 
 ![Düzenek](docs/duzenek.jpg)
+
+Şemada C7x'te çalışan kısım yeşil çerçevededir: Model A her pencerede, Model B yalnızca sanal mod açıkken. Okuma, ön işleme, karar motoru, iki yönelim süzgeci ve konsol Arm çekirdeklerinde çalışır.
 
 ## Kurulum ve çalıştırma
 
 Referans ortam: T3 Gemstone OS Minimal v2026.1 (Ubuntu 22.04) + t3-gem-o1-edgeai 11.0.
 
-Kurulum tamamlandıktan sonra uygulama internet bağlantısı olmadan çalışır. Model dosyaları ve C7x derlemeleri (`model/model_a/artifacts`, `model/model_b/artifacts`) repoda hazırdır; kartta derleme gerekmez. `onnxruntime` bilerek `requirements.txt`'ye yazılmadı: sistemdeki TI paketinin `TIDLExecutionProvider`'ı ezilmesin diye.
+Kurulum tamamlandıktan sonra uygulama internet bağlantısı olmadan çalışır. Model dosyaları ve C7x derlemeleri (`model/model_a/artifacts`, `model/model_b/artifacts`) repoda hazırdır; kartta derleme gerekmez. `onnxruntime` bilerek `requirements.txt`'ye yazılmadı: sistemdeki TI paketinin `TIDLExecutionProvider`'ı ezilmesin diye sanal ortam `--system-site-packages` ile açılır.
 
 ```bash
-# Kurulum (takım klasöründen)
-cd takimlar/ussal
-pip install -r requirements.txt
+# Kurulum
+# Edge AI paketi kurulu değilse: kurulumdan sonra yeniden başlatma gerekir,
+# aksi hâlde C7x ile IPC kurulamaz ve TIDL oturumu açılmaz.
+sudo apt update && sudo apt install -y t3-gem-o1-edgeai && sudo reboot
 
-# Canlı çalışma: kart üstü IMU, C7x, terminal konsolu
-sudo python3 src/live_demo.py --kaynak icm
+git clone https://github.com/rsldrn/challenge-01.git && cd challenge-01
+python3 -m venv --system-site-packages ~/venv
+~/venv/bin/pip install -r takimlar/ussal/requirements.txt
 
-# Kayıttan oynatma (PC'de ya da kartta)
-python3 src/live_demo.py --kaynak csv --csv kayit.csv
+# Uygulamayı çalıştırma: canlı FDIR döngüsü (kart üstü IMU, C7x üzerinde çıkarım)
+# TIDL kök yetkisi ister. Tuşlar: 1/2/3 sensör grubu, f z d n m arıza, x kapat, r kilidi sıfırla, q çık.
+sudo bash -c "source /opt/t3-edgeai-env && cd takimlar/ussal && ~/venv/bin/python src/live_demo.py --kaynak icm --saglayici tidl"
+
+# Demo videosundaki senaryo (tuşsuz, 60 s): jiroskop gürültüsü, ardından manyetik bozulma
+sudo bash -c "source /opt/t3-edgeai-env && cd takimlar/ussal && ~/venv/bin/python src/live_demo.py \
+  --kaynak icm --saglayici tidl --roll-ofset 180 --sure 60 --seed 1 \
+  --senaryo '10:gyro:noise,20:kapat,22:sifirla,32:mag:magdist,44:kapat,46:sifirla'"
+
+# Sensörsüz deneme: bir kaydı oynatır (aynı döngü, aynı model)
+#   ... src/live_demo.py --kaynak csv --csv <kayit.csv> --saglayici tidl
 
 # test-seti/ ile değerlendirme (repo kök dizininden; degerlendir.sh'ı çalıştırır)
 sudo python3 olcum/calistir.py --takim ussal
 ```
 
-İlk 2 saniye açılış kalibrasyonudur; kart bu sırada sabit durmalıdır. Canlı konsolda tuşlarla arıza enjekte edilir: `1 2 3` grup seçer (ivme, jiroskop, manyetometre), `f z d n` seçili gruba donma, sıfır, sapma ve gürültü ekler, `m` manyetik bozulma ekler, `x` enjeksiyonu kapatır, `r` arıza kilidini sıfırlar, `q` çıkar. `--senaryo "6:gyro:noise,14:kapat,16:sifirla"` aynı işleri zamanla yapar (kesintisiz çekim için).
+İlk 2 saniye açılış kalibrasyonudur; kart bu sırada sabit durmalıdır. Tuşlar: `1 2 3` grup seçer (ivme, jiroskop, manyetometre), `f z d n` seçili gruba donma, sıfır, sapma ve gürültü ekler, `m` manyetik bozulma ekler, `x` enjeksiyonu kapatır, `r` arıza kilidini sıfırlar, `q` çıkar. `--senaryo` aynı işleri zamanla yapar (`saniye:grup:tür`, `kapat`, `sifirla`). `--roll-ofset 180` yalnızca ekrandaki roll açısına eklenir; kartta IMU'nun z ekseni aşağı baktığı için gösterimi düzeltir. `--saglayici cpu` aynı döngüyü hızlandırıcısız çalıştırır.
 
-[DOLDUR, donanım: canlı döngünün kartta çalıştırılma ayrıntıları ve sık karşılaşılan sorunlar]
+### Canlı döngü
+
+`src/live_demo.py` her 10 ms'de bir örnek okur, FDIR motorunu çalıştırır (Model A her 16 örnekte bir pencere sınıflandırır; karar art arda 6 pencerede 0,7 güvenin üzerindeyse kilitlenir, bkz. [Karar kilidi](#karar-kilidi-ve-çalışma-modu)), korumalı ve korumasız iki Madgwick yönelim süzgecini günceller. Korumasız süzgeç dokuz eksenin tamamını, korumalı süzgeç yalnızca sağlıklı sensörleri kullanır; konsol ikisini yan yana gösterir. Konsol ayrı bir süreçte çizilir ve sensör döngüsüne gerçek zaman önceliği verilir; konsol aynı süreçteyken çizim örnek kaçırmaya yol açıyordu. Bitişte örnek başına işlem süresi, atlanan örnek sayısı ve olayların zaman çizelgesi yazılır.
 
 ## Model
 
@@ -214,22 +228,28 @@ Tüm rastgelelik sabit tohumla (2026) üretilir.
 | Model B çıkarım gecikmesi, C7x (ortalama) | 1,50 ms |
 | Gecikme p95 / FPS | [DOLDUR, teslim: sonuc.json'daki gecikme_p95_ms ve fps] |
 
-Aynı INT8 derlemesi üç kartta oynatılan 18 arıza denemesinde satır satır aynı kararı verdi; C7x sonucu karttan karta tekrarlanabilir.
-
 ### Hızlandırıcı ve CPU karşılaştırması
 
-<!-- DOLDUR: gecikme tablosu -->
+**Model çıkarımı:**
 
 | | C7x (INT8) | CPU (FP32) | Not |
 |---|---|---|---|
-| Model A çıkarımı | 1,43 ms | 1,29 ms | Bu boyutta C7x hızlandırmıyor |
-| Model B çıkarımı | 1,50 ms | 3,29 ms | C7x 2,2 kat hızlı |
-| Canlı döngü (v4, örnek başına) | 1,94–2,1 ms | — | 100 Hz için 10 ms bütçe |
+| Model A | 1,43 ms | 1,29 ms | Bu boyutta C7x hızlandırmıyor |
+| Model B | 1,50 ms | 3,29 ms | C7x 2,2 kat hızlı; varsayılan akışta kullanılmıyor |
 | Makro-F1 (test-seti) | 0,8442 | — | C7x ↔ CPU karar uyumu %98 |
 
-Model A 26 bin parametrelik küçük bir ağ olduğu için C7x'e veri taşıma maliyeti hesaplama kazancını dengeliyor. Canlı döngüde C7x döngüyü hızlandırmıyor, zamanlamayı kararlı tutuyor: hesap yükü ana işlemciden alındığı için 100 Hz okuma döngüsü örnek atlamadan çalışıyor (Kart D'de 5 dk canlı çalışmada atlanan örnek 0).
+İki model de tek TIDL alt-grafı olarak derlenir; açılışta Model A için "Offloaded Nodes 25/25" görülür.
 
-[DOLDUR, teslim: p95/en büyük süre, CPU yükü ve sonuc.json ayrıntıları]
+**Canlı döngü, 30 sn gerçek zamanlı çalışma, jiroskop arızası kilitli** (örnek başına motor + yönelim süresi; 100 Hz için bütçe 10 ms):
+
+| Çıkarım | Gerçek zaman önceliği | Ortalama | En büyük | 10 ms'yi aşan örnek |
+|---|---|---|---|---|
+| C7x | var | 1,89 ms | 8,4 ms | 0 |
+| C7x | yok | 1,94 ms | 8,7 ms | 0 |
+| CPU | var | 1,95 ms | 8,4 ms | 0 |
+| CPU | yok | 2,21 ms | 30,0 ms | 45 |
+
+C7x döngüyü hızlandırmıyor, zamanlamayı kararlı tutuyor. Model A küçük olduğu için (26 bin parametre) C7x'e veri taşıma maliyeti hesaplama kazancını dengeliyor. Kazanç zamanlama kararlılığında: çıkarım işlemciden ayrıldığı için öncelik verilmese bile 100 Hz döngüde gecikme sıçraması olmuyor. Kart D'de 5 dk canlı çalışmada ortalama 1,94 ms/örnek, atlanan örnek 0.
 
 ### Kart kayıtları
 
@@ -242,9 +262,20 @@ BROAD dışında, modelin gerçek kartta nasıl davrandığını ölçmek için 
 | **Kart C** | Yalnızca C7x ölçüm tezgâhı (kayıt oynatma) | IMU yanıt vermiyor; sensör verisi yok |
 | **Kart D** | Ayarda hiç kullanılmamış, IMU'su çalışan kart | **v3 ve v4 için bağımsız** |
 
+Kartların sensörleri aynı model olsa da ölçtükleri ortam ve gürültü farklı:
+
+| | Kart A | Kart B | Kart D |
+|---|---|---|---|
+| İvme büyüklüğü (m/s²) | 9,58 | 10,33 | 10,19 |
+| Manyetik alan (µT) | 52,0 | 36,5 | 44,1 |
+| İvme–alan yönü iç çarpımı | +0,43 | +0,08 | −0,74 |
+| Manyetometre gürültüsü (taban alana oranı, eksen başına) | 0,020 | 0,041 | 0,035 |
+
+Manyetometre kalibre edilmedi; kartlar arasındaki fark doğrudan modelin girdisine yansır.
+
 #### Kart D: görülmemiş kartta doğrulama (v4)
 
-v4, hiçbir ayar adımında kullanılmamış Kart D'de doğrulandı. Kart D'nin manyetometre gürültüsü (normalize, eksen başına) 0,035; Kart A'da 0,020, Kart B'de 0,041. |a| 10,19 m/s², taban alan 44,1 µT.
+v4, eğitimde ve hiçbir ayar adımında kullanılmamış Kart D'de doğrulandı. Kayıtlar v4 dondurulduktan sonra alındı.
 
 **Canlı ve C7x (v4, INT8):**
 
@@ -253,6 +284,11 @@ v4, hiçbir ayar adımında kullanılmamış Kart D'de doğrulandı. Kart D'nin 
 | `calistir.py`, temiz `main` | başarılı, makro-F1 0,8442, C7x kullanıldı |
 | Canlı sensör, 5 dk temiz çalışma | yanlış kilit 0, atlanan örnek 0, ortalama 1,94 ms/örnek |
 | Aynı 5 dk kaydın C7x'te oynatılması | yanlış kilit 0 |
+| Jiroskop gürültüsü (canlı, 3 koşu) | kilit 1,1 s |
+| Manyetik bozulma (canlı, 3 koşu) | kilit 1,2–1,4 s |
+| Enjeksiyonlu kayıtlarda gürültü, sıfıra düşme, manyetometre donması | kilit 1,0–1,2 s |
+
+Aynı C7x INT8 derlemesi kartlar arasında tekrarlanabilir: aynı kayıtlar üç farklı kartta oynatıldığında kilit kararları ve süreleri birebir aynı çıktı.
 
 **Kayıt seti, pencere bazında (Model A, FP32):** 13 arıza enjeksiyonlu ve temiz kayıtlar. Bu kayıtlardan üretilen 40 pencerelik alt küme `test-seti/ek_gercek_kart_d/` altındadır.
 
@@ -267,7 +303,7 @@ v4, hiçbir ayar adımında kullanılmamış Kart D'de doğrulandı. Kart D'nin 
 
 Pencere bazında jiroskop kayması kayıt setinde yakalanıyor görünse de canlı denemelerde akıştaki kilit oranı düşük (bkz. [Sapma arızaları](#sapma-arızaları-pencere-bazında-ve-akışta)).
 
-v3 de Kart D'de neredeyse temiz çalışıyor; Kart D'nin manyetometre gürültüsü Kart B'den düşük. Bu yüzden v4'ün v3'e üstünlüğünün kanıtı Kart B'dir: Kart B temiz kayıtlarında Normal %77'den %99'a çıktı, 5 dk kayıtta yanlış kilit 3'ten 0'a indi.
+v3 de Kart D'de neredeyse temiz çalışıyor; Kart D'nin manyetometre gürültüsü Kart B'den düşük. Bu yüzden v4'ün v3'e üstünlüğünün kanıtı Kart B'dir: Kart B temiz kayıtlarında Normal %77'den %99'a çıktı, yanlış manyetometre kilidi 3'ten 0'a indi. [DOLDUR, donanım: v3'ün Kart B'deki yanlış kilit sayısı. Bir ölçümde 5 dk'da 2, diğerinde temiz kayıtların tamamında (6 dk 20 s) 3. Hangisi yazılacak?] Kart A'nın 12 dakikalık temiz kaydında iki sürümde de yanlış kilit yok.
 
 #### Kart B (v3 için bağımsız, v4 için aynı kartta yeni kayıt)
 
@@ -294,7 +330,7 @@ Pencere bazındaki oranlar her pencereyi tek başına sınıflar. Akışta kilit
 
 Sonuç sapmanın genliğine göre sıralanmıyor, yönüne bağlı. Özetle: **jiroskop sapması güvenilir yakalanmıyor, manyetometre sapması çoğunda yakalanıyor, ivme sapması yakalanmıyor.**
 
-[DOLDUR, donanım: kart ölçümlerinin ayrıntıları ve zamanlama ölçümü]
+Jiroskop sapması yakalandığında koruma etkili: Kart D'deki bir kayıtta yönelim hatası arıza süresince ortalama 77,6°'den 2,1°'ye indi (tek kayıt). Koruma her arızada yarar sağlamıyor: sıfır ortalamalı gürültüde ve sıfıra düşmede korumasız süzgeç de az etkileniyor.
 
 ### Klasik baz çizgilerle kıyas
 
@@ -332,6 +368,7 @@ Model A'nın arıza tipine göre yakalama oranı (BROAD test, v4): donma, sıfı
 - **Kart B sonuçları v4 için bağımsız değil.** v4'ün gürültü aralığı ve INT8 kalibrasyonu Kart B'ye bakılarak seçildi; Kart B'deki yeni kayıtlar aynı kartta yeni kayıttır. Bağımsız kart kanıtı Kart D'dir (tek kart).
 - **Sanal manyetometre ve sanal ivme kullanılmıyor.** Sanal manyetometre R²'si −0,09, sanal ivme R²'si −0,07. Manyetik eğim açısı yere göre değiştiği için manyetometre ivme ve jiroskoptan kestirilemez. Sanal sensör yalnızca jiroskop içindir ve varsayılan olarak kapalıdır.
 - **Sanal jiroskop gecikmeli ve eşiğin hemen altında.** Değer pencere sonundan 16 örnek geriden (yaklaşık 160 ms) okunur. C7x'te R² 0,741; hedeflenen 0,75'in hemen altında. Neredeyse yalnızca öteleme olan hareketlerde doğruluğu düşüktür.
+- **Kartta hareketli veri yok.** Kartta üretilen bütün veri sabit duran kartlardan; hareketli durum yalnızca BROAD kayıtlarıyla sınandı. Sabit duran kartta ivme ve jiroskop donması ile jiroskopun sıfıra düşmesi ölçülen değeri değiştirmediği için fark edilemez; bu bir model hatası değildir.
 - **Tek arıza varsayımı.** Karar kilitliyken başka bir gruptaki yeni arıza dikkate alınmaz; kilit elle sıfırlanır.
 - **Eğitim verisi kartın kendisinden değil.** Modeller BROAD ile eğitildi ve kart verisine benzetilmiş artırmalarla ince ayarlandı; kart kayıtları yalnızca değerlendirmede ve INT8 kalibrasyonunda (40 pencere) kullanıldı.
 
@@ -339,9 +376,17 @@ Model A'nın arıza tipine göre yakalama oranı (BROAD test, v4): donma, sıfı
 
 [DOLDUR, donanım: YouTube bağlantısı]
 
-Video Kart D'de, canlı sensörle, C7x üzerinde v4 ile 70 saniye kesintisiz çekildi. Kart uzaktan erişimle kullanıldı. Arızalar yazılımla enjekte edildi ve ekranda "YAZILIMSAL ENJEKSİYON" olarak görünüyor. Jiroskop gürültüsü 1,1 sn'de, manyetik bozulma 1,2 sn'de kilitlendi; çekim boyunca atlanan örnek 0. Kart D'nin kayıtları hiçbir ayar adımında ve `test-seti/` içinde kullanılmadığı için videodaki başarım test verisinden avantaj almıyor.
+70 saniyelik kesintisiz ekran kaydı. Kart üstü IMU'dan canlı okuma, C7x üzerinde çıkarım (açılışta "Offloaded Nodes 25/25", ekranda `TIDLExecutionProvider`). Çekim, yarışmanın uzaktan erişim kartlarından birinde yapıldı: model eğitilirken ve ayarlanırken hiç kullanılmamış Kart D. Videodaki veri canlı sensörden gelir; eğitim ya da test verisinin parçası değildir. Arızalar yazılımla eklenir ve ekranda "YAZILIMSAL ENJEKSİYON" olarak görünür. Çekim boyunca atlanan örnek 0.
 
-[DOLDUR, donanım: videonun saniye saniye akışı]
+| Saniye | Olay |
+|---|---|
+| 0–10 | Açılış kalibrasyonu (ilk 2 s kart sabit), tüm sensörler sağlıklı |
+| 10 | YAZILIMSAL ENJEKSİYON: jiroskop gürültüsü; 1,1 s sonra jiroskop arızası kilitlenir, jiroskop süzgeçten çıkarılır |
+| 22 | Kilit sıfırlanır |
+| 32 | YAZILIMSAL ENJEKSİYON: manyetik bozulma; 1,2 s sonra manyetometre arızası kilitlenir |
+| 46 | Kilit sıfırlanır; sonda süre ve olay özeti |
+
+Arıza sırasında soldaki korumasız süzgecin açıları kayarken sağdaki korumalı süzgeç sabit kalır.
 
 ## Bu yarışmadaki katkı
 
