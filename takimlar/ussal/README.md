@@ -228,9 +228,12 @@ Tüm rastgelelik sabit tohumla (2026) üretilir.
 | C7x ↔ CPU karar uyumu | %98 |
 | Sanal jiroskop R² (Model B, jiroskop arızalı pencereler) | 0,741 |
 | Gerçek mıknatıs (`ek_gercek_miknatis/`) | 13/13 manyetometre arızası |
-| Model A çıkarım gecikmesi, C7x (ortalama) | 1,43 ms |
-| Model B çıkarım gecikmesi, C7x (ortalama) | 1,50 ms |
-| Gecikme p95 / FPS | [DOLDUR, teslim: sonuc.json'daki gecikme_p95_ms ve fps] |
+| Görülmemiş kart alt kümesi (`ek_gercek_kart_d/`, 40 pencere) makro-F1 | 0,848 |
+| Model A çıkarım gecikmesi, C7x (ortalama / p95) | 1,44 ms / 1,53 ms |
+| Model B çıkarım gecikmesi, C7x (ortalama) | 1,52 ms |
+| FPS | 693 |
+
+FPS, Model A'nın tek başına çıkarım hızıdır (1 / ortalama gecikme). Canlı sistem bu hızda çalışmaz: sensör 100 Hz örneklenir ve her 16 örnekte (160 ms) bir pencere sınıflandırılır.
 
 ### Hızlandırıcı ve CPU karşılaştırması
 
@@ -238,8 +241,8 @@ Tüm rastgelelik sabit tohumla (2026) üretilir.
 
 | | C7x (INT8) | CPU (FP32) | Not |
 |---|---|---|---|
-| Model A | 1,43 ms | 1,29 ms | Bu boyutta C7x hızlandırmıyor |
-| Model B | 1,50 ms | 3,29 ms | C7x 2,2 kat hızlı; varsayılan akışta kullanılmıyor |
+| Model A | 1,44 ms | 1,30 ms | Bu boyutta C7x hızlandırmıyor (oran 0,90) |
+| Model B | 1,52 ms | 3,72 ms | C7x 2,5 kat hızlı; varsayılan akışta kullanılmıyor. CPU süresi koşudan koşuya 3,3–3,7 ms arasında değişti |
 | Makro-F1 (test-seti) | 0,8442 | — | C7x ↔ CPU karar uyumu %98 |
 
 İki model de tek TIDL alt-grafı olarak derlenir; açılışta Model A için "Offloaded Nodes 25/25" görülür.
@@ -298,7 +301,8 @@ Aynı C7x INT8 derlemesi kartlar arasında tekrarlanabilir: aynı kayıtlar üç
 
 | | model_v3 | model_v4 |
 |---|---|---|
-| `ek_gercek_kart_d/` (40 pencere) makro-F1 | 0,874 | **0,896** |
+| `ek_gercek_kart_d/` (40 pencere) makro-F1, CPU FP32 | 0,874 | **0,896** |
+| `ek_gercek_kart_d/` (40 pencere) makro-F1, C7x INT8 (`sonuc.json`) | ölçülmedi | 0,848 |
 | Tüm pencereler (15 kayıt) makro-F1 | 0,870 | **0,898** |
 | Temiz kayıtlar (2210 pencere, yaklaşık 6 dk): Normal | %99,8 | %100 |
 | Arıza öncesi pencerelerde yanlış alarm (143 pencere) | 4 | 0 |
