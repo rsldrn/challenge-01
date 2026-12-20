@@ -402,7 +402,7 @@ Proje bu yarışma için geliştirilmiştir.
 
 ## Kullanılan yapay zekâ araçları
 
-Claude (Anthropic): eğitim ve değerlendirme betiklerinin, sensör okuyucunun ve canlı döngünün yazımı ve hata ayıklaması; kart ölçüm betiklerinin hazırlanması ve sonuçların analizi; kod incelemesi; README taslakları ve düzenek şeması. Proje fikri, mimari ve model kararları ekip tarafından verildi; kart üzerindeki ölçümleri ekip çalıştırdı ve README'deki sonuçları ölçüm çıktılarıyla karşılaştırarak denetledi.
+Claude (Anthropic): eğitim, değerlendirme ve TIDL derleme betiklerinin, sensör okuyucunun, canlı döngünün ve terminal konsolunun yazımı ve hata ayıklaması; kart ölçüm betiklerinin hazırlanması ve sonuçların analizi; kod incelemesi; README taslakları ve düzenek şeması. Proje fikri, mimari ve model kararları ekip tarafından verildi; kart üzerindeki ölçümleri ekip çalıştırdı ve README'deki sonuçları ölçüm çıktılarıyla karşılaştırarak denetledi.
 
 ## Ekip içi adlar sözlüğü
 
