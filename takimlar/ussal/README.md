@@ -398,7 +398,7 @@ Proje bu yarışma için geliştirilmiştir.
 
 ## Kullanılan yapay zekâ araçları
 
-[DOLDUR: Her üye kullandığı aracı ve ne için kullandığını ekler. Örnek: Claude (Anthropic): eğitim ve değerlendirme betiklerinin yazımı, sonuçların analizi, README taslakları.]
+Claude (Anthropic): eğitim ve değerlendirme betiklerinin, sensör okuyucunun ve canlı döngünün yazımı ve hata ayıklaması; kart ölçüm betiklerinin hazırlanması ve sonuçların analizi; kod incelemesi; README taslakları ve düzenek şeması. Proje fikri, mimari ve model kararları ekip tarafından verildi; kart üzerindeki ölçümleri ekip çalıştırdı ve README'deki sonuçları ölçüm çıktılarıyla karşılaştırarak denetledi.
 
 ## Ekip içi adlar sözlüğü
 
