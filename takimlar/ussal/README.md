@@ -382,7 +382,7 @@ Model A'nın arıza tipine göre yakalama oranı (BROAD test, v4): donma, sıfı
 
 ## Demo videosu
 
-https://www.youtube.com/watch?v=qLixvTnhIxA
+https://youtu.be/nRS1bEbpCeE
 
 70 saniyelik kesintisiz ekran kaydı. Kart üstü IMU'dan canlı okuma, C7x üzerinde çıkarım (açılışta "Offloaded Nodes 25/25", ekranda `TIDLExecutionProvider`). Çekim, yarışmanın uzaktan erişim kartlarından birinde yapıldı: model eğitilirken ve ayarlanırken hiç kullanılmamış Kart D. Videodaki veri canlı sensörden gelir; eğitim ya da test verisinin parçası değildir. Arızalar yazılımla eklenir ve ekranda "YAZILIMSAL ENJEKSİYON" olarak görünür. Çekim boyunca atlanan örnek 0.
 
