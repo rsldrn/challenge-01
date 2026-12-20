@@ -91,7 +91,8 @@ Kart A satırı iki sürüm için de bağımsız değildir.
 | Kart B jiro kayması / ivme kayması: doğru sınıflanan arızalı pencere | %0 / %0 | %0 / %0 |
 | Kart B mag kayması: doğru sınıflanan arızalı pencere (tek kayıt, genlik taban alanın 0,23 katı) | %95 | %29 |
 | `ek_gercek_kart/` (Kart A) makro-F1 | 0,777 | 0,777 |
-| `ek_gercek_kart_d/` (Kart D, 40 pencere) makro-F1 (**bağımsız**) | 0,874 | 0,896 |
+| `ek_gercek_kart_d/` (Kart D, 40 pencere) makro-F1 (**bağımsız**), CPU FP32 | 0,874 | 0,896 |
+| `ek_gercek_kart_d/` (Kart D, 40 pencere) makro-F1 (**bağımsız**), C7x INT8 (`sonuc.json`) | ölçülmedi | 0,848 |
 | Kart D, tüm pencereler (adım 16, 15 kayıt, **bağımsız**) makro-F1 | 0,870 | 0,898 |
 | Kart D temiz kayıtlar (2210 pencere): Normal | %99,8 | %100 |
 | Kart D arıza öncesi pencereler (13 kayıt, 143 pencere): yanlış alarm | 4 | 0 |
